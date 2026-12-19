@@ -2,1867 +2,385 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#09090b" />
   <title>Smart Study Monitor</title>
-
-  <!-- TensorFlow.js, COCO-SSD & MediaPipe FaceMesh -->
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs/dist/tf.min.js" crossorigin="anonymous" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd" crossorigin="anonymous" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/face_mesh.js" crossorigin="anonymous" defer></script>
-
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs" defer crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd" defer crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" defer crossorigin="anonymous"></script>
   <style>
-    :root {
-      --bg: #09090b;
-      --surface: #131318;
-      --surface-2: #1b1b24;
-      --border: rgba(255, 255, 255, 0.08);
-      --border-hi: rgba(255, 255, 255, 0.16);
-      --text: #f4f4f5;
-      --muted: #a1a1aa;
-      --accent: #3b82f6;
-      --green: #10b981;
-      --green-bg: rgba(16, 185, 129, 0.16);
-      --red: #ef4444;
-      --red-dark: #b91c1c;
-      --red-bg: rgba(239, 68, 68, 0.18);
-      --amber: #f59e0b;
-      --amber-bg: rgba(245, 158, 11, 0.16);
-      --radius: 16px;
-    }
-
-    *, *::before, *::after {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    html, body {
-      overflow-x: hidden;
-      width: 100%;
-      max-width: 100vw;
-      margin: 0;
-      background: #09090b;
-      color: #f4f4f5;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      line-height: 1.35;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    .app {
-      width: 100%;
-      max-width: 480px;
-      margin: 0 auto;
-      padding: 10px 12px 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      overflow-x: hidden;
-    }
-
-    /* Top Header */
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 10px 14px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      min-width: 0;
-    }
-
-    .brand {
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-
-    .brand h1 {
-      font-size: 0.96rem;
-      font-weight: 700;
-      letter-spacing: -0.01em;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .timer-row {
-      font-size: 0.74rem;
-      color: var(--muted);
-      font-variant-numeric: tabular-nums;
-      display: flex;
-      align-items: center;
-      gap: 5px;
-    }
-
-    .timer-row strong {
-      color: var(--text);
-      font-weight: 600;
-    }
-
-    .status-pill {
-      flex-shrink: 0;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 0.72rem;
-      font-weight: 800;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      transition: all 0.2s ease;
-    }
-
-    .status-pill .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: currentColor;
-    }
-
-    .status-pill.focused {
-      background: var(--green-bg);
-      border-color: rgba(16, 185, 129, 0.45);
-      color: #34d399;
-      box-shadow: 0 0 14px rgba(16, 185, 129, 0.2);
-    }
-
-    .status-pill.focused .dot {
-      box-shadow: 0 0 8px #34d399;
-    }
-
-    .status-pill.distracted {
-      background: var(--red-bg);
-      border-color: rgba(239, 68, 68, 0.55);
-      color: #fca5a5;
-      box-shadow: 0 0 16px rgba(239, 68, 68, 0.3);
-      animation: pulsePill 0.85s ease-in-out infinite;
-    }
-
-    .status-pill.loading {
-      background: var(--amber-bg);
-      border-color: rgba(245, 158, 11, 0.45);
-      color: #fcd34d;
-    }
-
-    @keyframes pulsePill {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.04); }
-    }
-
-    /* 4:3 Mirrored Camera Card */
-    .camera-card {
-      position: relative;
-      width: 100%;
-      aspect-ratio: 4 / 3;
-      border-radius: 20px;
-      overflow: hidden;
-      background: #050507;
-      border: 1px solid var(--border-hi);
-      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55);
-    }
-
-    video#webcam {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      transform: scaleX(-1);
-      will-change: transform;
-      display: block;
-      pointer-events: none;
-    }
-
-    canvas#overlay {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-    }
-
-    /* Red Alert Banner at Top of Camera */
-    .cam-alert-banner {
-      position: absolute;
-      top: 10px;
-      left: 10px;
-      right: 10px;
-      z-index: 4;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      padding: 9px 12px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, rgba(239, 68, 68, 0.95), rgba(185, 28, 28, 0.95));
-      border: 1px solid rgba(255, 255, 255, 0.28);
-      color: #ffffff;
-      font-size: 0.88rem;
-      font-weight: 800;
-      letter-spacing: 0.04em;
-      text-align: center;
-      box-shadow: 0 8px 24px rgba(239, 68, 68, 0.55);
-      pointer-events: none;
-      animation: pulseBanner 0.8s ease-in-out infinite;
-    }
-
-    .cam-alert-banner.visible {
-      display: flex;
-    }
-
-    @keyframes pulseBanner {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.015); }
-    }
-
-    /* Bottom Stats Bar */
-    .cam-bottom-bar {
-      position: absolute;
-      left: 10px;
-      right: 10px;
-      bottom: 10px;
-      z-index: 4;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      pointer-events: none;
-    }
-
-    .stats-pills {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      min-width: 0;
-      overflow: hidden;
-    }
-
-    .stat-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 8px;
-      border-radius: 999px;
-      background: rgba(9, 9, 11, 0.78);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      font-size: 0.68rem;
-      color: var(--muted);
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-
-    .stat-pill strong {
-      color: var(--text);
-      font-weight: 700;
-    }
-
-    .btn-stop {
-      pointer-events: auto;
-      display: none;
-      appearance: none;
-      border: 1px solid rgba(239, 68, 68, 0.45);
-      background: rgba(239, 68, 68, 0.24);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      color: #fecaca;
-      border-radius: 999px;
-      padding: 5px 12px;
-      font-size: 0.7rem;
-      font-weight: 700;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-
-    .btn-stop.visible {
-      display: inline-flex;
-      align-items: center;
-    }
-
-    /* Start Overlay */
-    .start-overlay {
-      position: absolute;
-      inset: 0;
-      z-index: 6;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      padding: 18px;
-      text-align: center;
-      background: rgba(9, 9, 11, 0.9);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-    }
-
-    .start-overlay.hidden {
-      display: none;
-      pointer-events: none;
-    }
-
-    .hero-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 13px;
-      display: grid;
-      place-items: center;
-      font-size: 1.35rem;
-      background: rgba(59, 130, 246, 0.14);
-      border: 1px solid rgba(59, 130, 246, 0.35);
-    }
-
-    .start-overlay h2 {
-      font-size: 1rem;
-      font-weight: 700;
-    }
-
-    .start-overlay p {
-      font-size: 0.76rem;
-      color: var(--muted);
-      max-width: 265px;
-    }
-
-    .btn-primary {
-      appearance: none;
-      border: none;
-      cursor: pointer;
-      width: 100%;
-      max-width: 240px;
-      padding: 12px 16px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-      color: #ffffff;
-      font-size: 0.9rem;
-      font-weight: 700;
-      box-shadow: 0 8px 22px rgba(37, 99, 235, 0.38);
-      transition: transform 0.1s ease, opacity 0.15s ease;
-    }
-
-    .btn-primary:active {
-      transform: scale(0.98);
-    }
-
-    .btn-primary:disabled {
-      opacity: 0.65;
-      cursor: wait;
-    }
-
-    .error-msg {
-      display: none;
-      max-width: 280px;
-      font-size: 0.72rem;
-      color: #fca5a5;
-      background: rgba(239, 68, 68, 0.14);
-      border: 1px solid rgba(239, 68, 68, 0.35);
-      border-radius: 9px;
-      padding: 6px 10px;
-    }
-
-    .error-msg.visible {
-      display: block;
-    }
-
-    /* 3-Column Sound Grid */
-    .sound-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-      width: 100%;
-    }
-
-    .sound-card {
-      min-width: 0;
-      overflow: hidden;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 10px 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    .sound-card.active-alert {
-      border-color: rgba(239, 68, 68, 0.8);
-      box-shadow: 0 0 18px rgba(239, 68, 68, 0.28);
-    }
-
-    .card-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px;
-      min-width: 0;
-    }
-
-    .card-title-wrap {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      min-width: 0;
-    }
-
-    .card-icon {
-      font-size: 0.92rem;
-      flex-shrink: 0;
-    }
-
-    .card-title {
-      font-size: 0.78rem;
-      font-weight: 700;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .btn-reset {
-      appearance: none;
-      border: none;
-      background: transparent;
-      color: var(--muted);
-      font-size: 0.74rem;
-      padding: 2px 4px;
-      border-radius: 4px;
-      cursor: pointer;
-      display: none;
-      flex-shrink: 0;
-    }
-
-    .btn-reset.visible {
-      display: inline-block;
-    }
-
-    .status-chip {
-      display: inline-flex;
-      align-items: center;
-      width: fit-content;
-      max-width: 100%;
-      padding: 2px 7px;
-      border-radius: 999px;
-      font-size: 0.64rem;
-      font-weight: 700;
-      background: var(--green-bg);
-      color: #34d399;
-      white-space: nowrap;
-    }
-
-    .status-chip.missing {
-      background: var(--amber-bg);
-      color: #fcd34d;
-    }
-
-    .file-caption {
-      display: block;
-      width: 100%;
-      font-size: 0.64rem;
-      color: #71717a;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .card-actions {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      margin-top: auto;
-    }
-
-    .btn-card {
-      appearance: none;
-      width: 100%;
-      border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--text);
-      border-radius: 9px;
-      padding: 6px 4px;
-      font-size: 0.68rem;
-      font-weight: 600;
-      text-align: center;
-      cursor: pointer;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .btn-card.playing {
-      background: rgba(239, 68, 68, 0.18);
-      border-color: rgba(239, 68, 68, 0.45);
-      color: #fca5a5;
-    }
-
-    .btn-card.upload {
-      background: rgba(59, 130, 246, 0.14);
-      border-color: rgba(59, 130, 246, 0.3);
-      color: #93c5fd;
-    }
-
-    /* Eye Sensitivity Slider Card */
-    .slider-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 11px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      width: 100%;
-    }
-
-    .slider-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 0.8rem;
-      font-weight: 600;
-    }
-
-    .slider-val {
-      color: #60a5fa;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-    }
-
-    input[type="range"] {
-      width: 100%;
-      accent-color: var(--accent);
-      cursor: pointer;
-    }
-
-    .slider-hints {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.68rem;
-      color: var(--muted);
-    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { overflow-x: hidden; width: 100%; max-width: 100vw; background: #09090b; color: #f4f4f5; font-family: system-ui, -apple-system, sans-serif; }
+    .app { width: 100%; max-width: 480px; margin: 0 auto; padding: 10px 12px 24px; display: flex; flex-direction: column; gap: 10px; }
+    .topbar, .slider-card, .sound-card { background: #131318; border: 1px solid rgba(255,255,255,0.09); border-radius: 16px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; gap: 8px; }
+    .brand h1 { font-size: 0.95rem; font-weight: 700; }
+    .timer { font-size: 0.74rem; color: #a1a1aa; font-variant-numeric: tabular-nums; }
+    .timer strong { color: #fafafa; }
+    .badge { padding: 5px 11px; border-radius: 999px; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; background: rgba(255,255,255,0.07); color: #a1a1aa; }
+    .badge.focused { background: rgba(16,185,129,0.18); color: #34d399; border: 1px solid rgba(16,185,129,0.45); }
+    .badge.alert { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.55); animation: pulse 0.8s infinite; }
+    .badge.loading { background: rgba(245,158,11,0.18); color: #fcd34d; }
+    @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+    .cam-card { position: relative; width: 100%; aspect-ratio: 4/3; border-radius: 20px; overflow: hidden; background: #050507; border: 1px solid rgba(255,255,255,0.14); }
+    video#webcam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); pointer-events: none; }
+    canvas#overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .banner { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 4; display: none; justify-content: center; padding: 9px 12px; border-radius: 12px; background: linear-gradient(135deg, #ef4444, #b91c1c); color: #fff; font-size: 0.88rem; font-weight: 800; text-align: center; pointer-events: none; }
+    .banner.show { display: flex; }
+    .hud { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 6px; pointer-events: none; }
+    .pills { display: flex; gap: 5px; overflow: hidden; }
+    .pill { padding: 4px 8px; border-radius: 999px; background: rgba(9,9,11,0.78); border: 1px solid rgba(255,255,255,0.12); font-size: 0.68rem; color: #a1a1aa; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .pill strong { color: #fff; }
+    .btn-stop { pointer-events: auto; display: none; border: 1px solid rgba(239,68,68,0.5); background: rgba(239,68,68,0.28); color: #fecaca; border-radius: 999px; padding: 5px 12px; font-size: 0.72rem; font-weight: 700; cursor: pointer; }
+    .btn-stop.show { display: inline-block; }
+    .start-overlay { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 18px; text-align: center; background: rgba(9,9,11,0.88); }
+    .start-overlay.hidden { display: none; pointer-events: none; }
+    .start-overlay p { font-size: 0.78rem; color: #a1a1aa; max-width: 260px; }
+    .btn-start { border: none; width: 100%; max-width: 240px; padding: 12px 16px; border-radius: 12px; background: #2563eb; color: #fff; font-size: 0.92rem; font-weight: 700; cursor: pointer; }
+    .btn-start:disabled { opacity: 0.65; cursor: wait; }
+    .err { display: none; font-size: 0.74rem; color: #fca5a5; background: rgba(239,68,68,0.16); padding: 6px 10px; border-radius: 8px; max-width: 280px; }
+    .err.show { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .sound-card { min-width: 0; overflow: hidden; padding: 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+    .sound-card.active { border-color: #ef4444; box-shadow: 0 0 14px rgba(239,68,68,0.3); }
+    .card-top { display: flex; align-items: center; justify-content: space-between; font-size: 0.78rem; font-weight: 700; }
+    .btn-reset { display: none; border: none; background: transparent; color: #a1a1aa; cursor: pointer; font-size: 0.78rem; }
+    .btn-reset.show { display: inline-block; }
+    .chip { display: inline-block; width: fit-content; padding: 2px 7px; border-radius: 999px; font-size: 0.64rem; font-weight: 700; background: rgba(16,185,129,0.16); color: #34d399; }
+    .chip.warn { background: rgba(245,158,11,0.16); color: #fcd34d; }
+    .fname { font-size: 0.64rem; color: #71717a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .btn-sm { width: 100%; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.06); color: #f4f4f5; border-radius: 8px; padding: 6px 4px; font-size: 0.68rem; font-weight: 600; cursor: pointer; }
+    .btn-sm.up { background: rgba(59,130,246,0.16); border-color: rgba(59,130,246,0.3); color: #93c5fd; }
+    .btn-sm.playing { background: rgba(239,68,68,0.2); border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+    .slider-card { padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+    .slider-top { display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 600; }
+    .slider-top span { color: #60a5fa; font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; accent-color: #3b82f6; }
   </style>
 </head>
 <body>
   <main class="app">
-    <!-- Top Header -->
     <header class="topbar">
       <div class="brand">
         <h1>Smart Study Monitor</h1>
-        <div class="timer-row">
-          <span>Focus</span>
-          <strong id="focusTimer">00:00:00</strong>
-        </div>
+        <div class="timer">Focus <strong id="timerVal">00:00:00</strong></div>
       </div>
-      <div id="statusPill" class="status-pill" aria-live="polite">
-        <span class="dot"></span>
-        <span id="statusText">STANDBY</span>
-      </div>
+      <div id="badge" class="badge">STANDBY</div>
     </header>
 
-    <!-- 4:3 Mirrored Front Camera Card -->
-    <section class="camera-card">
+    <section class="cam-card">
       <video id="webcam" playsinline autoplay muted></video>
       <canvas id="overlay"></canvas>
-
-      <!-- Red Alert Banner at Top -->
-      <div id="camAlertBanner" class="cam-alert-banner" role="alert" aria-live="assertive">
-        <span id="alertIcon">🚨</span>
-        <span id="alertText">ALERT</span>
-      </div>
-
-      <!-- Compact Bottom Stats Bar -->
-      <div class="cam-bottom-bar">
-        <div class="stats-pills">
-          <span class="stat-pill">EAR <strong id="earValue">--</strong></span>
-          <span class="stat-pill">Face <strong id="faceValue">--</strong></span>
-          <span class="stat-pill">Phone <strong id="phoneValue">--</strong></span>
+      <div id="banner" class="banner">ALERT</div>
+      <div class="hud">
+        <div class="pills">
+          <span class="pill">EAR <strong id="earVal">--</strong></span>
+          <span class="pill">Face <strong id="faceVal">--</strong></span>
+          <span class="pill">Phone <strong id="phoneVal">--</strong></span>
         </div>
         <button id="stopBtn" class="btn-stop" type="button">Stop</button>
       </div>
-
-      <!-- Start Overlay -->
       <div id="startOverlay" class="start-overlay">
-        <div class="hero-icon">📚</div>
-        <h2>AI Focus Guard</h2>
-        <p>Detects phone usage, hidden faces, and drowsiness locally using your front camera.</p>
-        <button id="startBtn" class="btn-primary" type="button">Start Study Monitor</button>
-        <div id="errorMsg" class="error-msg"></div>
+        <h2 style="font-size:1rem;">AI Study Guard</h2>
+        <p>Detects phone, hidden face, and eye closure locally on your device.</p>
+        <button id="startBtn" class="btn-start" type="button">Start Study Monitor</button>
+        <div id="errBox" class="err"></div>
       </div>
     </section>
 
-    <!-- 3-Column Sound Grid -->
-    <section class="sound-grid" aria-label="Meme Alert Sounds">
-      <!-- Card 1: Phone -->
-      <article id="cardPhone" class="sound-card">
-        <div class="card-head">
-          <div class="card-title-wrap">
-            <span class="card-icon">📱</span>
-            <span class="card-title">Phone</span>
-          </div>
-          <button id="resetPhone" class="btn-reset" type="button" data-reset="phone" title="Use Hosted Audio">↺</button>
-        </div>
-        <div id="chipPhone" class="status-chip">Hosted ✓</div>
-        <span id="filePhone" class="file-caption">Padhai_Likhai_Karo...</span>
-        <div class="card-actions">
-          <button class="btn-card" type="button" data-test="phone">▶ Test</button>
-          <button class="btn-card upload" type="button" data-upload-btn="phone">📁 Upload MP3</button>
-          <input type="file" accept="audio/*" hidden data-upload-input="phone" />
-        </div>
+    <section class="grid">
+      <article id="card-phone" class="sound-card">
+        <div class="card-top"><span>📱 Phone</span><button id="rst-phone" class="btn-reset" type="button">↺</button></div>
+        <span id="chip-phone" class="chip">Hosted ✓</span>
+        <span id="fn-phone" class="fname">Padhai_Likhai...</span>
+        <button id="tst-phone" class="btn-sm" type="button">▶ Test</button>
+        <button id="up-phone" class="btn-sm up" type="button">📁 Upload MP3</button>
+        <input id="in-phone" type="file" accept="audio/*" hidden />
       </article>
-
-      <!-- Card 2: Face -->
-      <article id="cardFace" class="sound-card">
-        <div class="card-head">
-          <div class="card-title-wrap">
-            <span class="card-icon">🙈</span>
-            <span class="card-title">Face</span>
-          </div>
-          <button id="resetFace" class="btn-reset" type="button" data-reset="face" title="Use Hosted Audio">↺</button>
-        </div>
-        <div id="chipFace" class="status-chip">Hosted ✓</div>
-        <span id="fileFace" class="file-caption">बाबू_कोई_नहीं_देख...</span>
-        <div class="card-actions">
-          <button class="btn-card" type="button" data-test="face">▶ Test</button>
-          <button class="btn-card upload" type="button" data-upload-btn="face">📁 Upload MP3</button>
-          <input type="file" accept="audio/*" hidden data-upload-input="face" />
-        </div>
+      <article id="card-face" class="sound-card">
+        <div class="card-top"><span>🙈 Face</span><button id="rst-face" class="btn-reset" type="button">↺</button></div>
+        <span id="chip-face" class="chip">Hosted ✓</span>
+        <span id="fn-face" class="fname">बाबू_कोई_नहीं...</span>
+        <button id="tst-face" class="btn-sm" type="button">▶ Test</button>
+        <button id="up-face" class="btn-sm up" type="button">📁 Upload MP3</button>
+        <input id="in-face" type="file" accept="audio/*" hidden />
       </article>
-
-      <!-- Card 3: Sleep -->
-      <article id="cardSleep" class="sound-card">
-        <div class="card-head">
-          <div class="card-title-wrap">
-            <span class="card-icon">😴</span>
-            <span class="card-title">Sleep</span>
-          </div>
-          <button id="resetSleep" class="btn-reset" type="button" data-reset="sleep" title="Use Hosted Audio">↺</button>
-        </div>
-        <div id="chipSleep" class="status-chip">Hosted ✓</div>
-        <span id="fileSleep" class="file-caption">arpit_bala_uthe_ja.mp3</span>
-        <div class="card-actions">
-          <button class="btn-card" type="button" data-test="sleep">▶ Test</button>
-          <button class="btn-card upload" type="button" data-upload-btn="sleep">📁 Upload MP3</button>
-          <input type="file" accept="audio/*" hidden data-upload-input="sleep" />
-        </div>
+      <article id="card-sleep" class="sound-card">
+        <div class="card-top"><span>😴 Sleep</span><button id="rst-sleep" class="btn-reset" type="button">↺</button></div>
+        <span id="chip-sleep" class="chip">Hosted ✓</span>
+        <span id="fn-sleep" class="fname">arpit_bala_uthe_ja.mp3</span>
+        <button id="tst-sleep" class="btn-sm" type="button">▶ Test</button>
+        <button id="up-sleep" class="btn-sm up" type="button">📁 Upload MP3</button>
+        <input id="in-sleep" type="file" accept="audio/*" hidden />
       </article>
     </section>
 
-    <!-- Eye Sensitivity Slider -->
     <section class="slider-card">
-      <div class="slider-top">
-        <label for="earSlider">👁️ Eye Sensitivity (EAR)</label>
-        <span id="earThresholdVal" class="slider-val">0.21</span>
-      </div>
+      <div class="slider-top"><label for="earSlider">👁️ Eye Sensitivity (EAR)</label><span id="earThreshVal">0.21</span></div>
       <input id="earSlider" type="range" min="0.14" max="0.30" step="0.01" value="0.21" />
-      <div class="slider-hints">
-        <span>0.14 (Strict)</span>
-        <span>0.21 (Default)</span>
-        <span>0.30 (Sensitive)</span>
-      </div>
     </section>
   </main>
 
   <script>
-    document.addEventListener("DOMContentLoaded", function () {
-      "use strict";
-
-      // =========================================================
-      // 1. Hosted Default Audio URLs (Encoded Safely for ./ Root)
-      // =========================================================
-      var HOSTED_FILES = {
-        phone: {
-          rawName: "Padhai_Likhai_Karo_Ias_Bano_Meme_Download.mp4",
-          url: "./" + encodeURIComponent("Padhai_Likhai_Karo_Ias_Bano_Meme_Download.mp4")
-        },
-        face: {
-          rawName: "बाबू_कोई_नहीं_देख_रहा_है_मुँह_दिखाओ_#_comedy_#viral_funny_🤣😁😂😂(48k).mp3",
-          url: "./" + encodeURIComponent("बाबू_कोई_नहीं_देख_रहा_है_मुँह_दिखाओ_#_comedy_#viral_funny_🤣😁😂😂(48k).mp3")
-        },
-        sleep: {
-          rawName: "arpit_bala_uthe_ja.mp3",
-          url: "./" + encodeURIComponent("arpit_bala_uthe_ja.mp3")
-        }
+    (function () {
+      const FILES = {
+        phone: { name: "Padhai_Likhai_Karo_Ias_Bano_Meme_Download.mp4", url: "./" + encodeURIComponent("Padhai_Likhai_Karo_Ias_Bano_Meme_Download.mp4"), msg: "📱 PUT THE PHONE AWAY!" },
+        face: { name: "बाबू_कोई_नहीं_देख_रहा_है_मुँह_दिखाओ_#_comedy_#viral_funny_🤣😁😂😂(48k).mp3", url: "./" + encodeURIComponent("बाबू_कोई_नहीं_देख_रहा_है_मुँह_दिखाओ_#_comedy_#viral_funny_🤣😁😂😂(48k).mp3"), msg: "🙈 DONT COVER YOUR FACE!" },
+        sleep: { name: "arpit_bala_uthe_ja.mp3", url: "./" + encodeURIComponent("arpit_bala_uthe_ja.mp3"), msg: "😴 WAKE UP & STUDY!" }
       };
+      const SILENT = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+      const L_EYE = [33, 160, 158, 133, 153, 144], R_EYE = [362, 385, 387, 263, 373, 380];
+      const $ = (id) => document.getElementById(id);
 
-      var DETECT_W = 320;
-      var DETECT_H = 240;
+      const video = $("webcam"), overlay = $("overlay"), oCtx = overlay.getContext("2d");
+      const proc = document.createElement("canvas"); proc.width = 320; proc.height = 240;
+      const pCtx = proc.getContext("2d");
+      const startBtn = $("startBtn"), stopBtn = $("stopBtn"), startOverlay = $("startOverlay"), errBox = $("errBox");
+      const badge = $("badge"), banner = $("banner"), timerVal = $("timerVal");
+      const earVal = $("earVal"), faceVal = $("faceVal"), phoneVal = $("phoneVal");
+      const earSlider = $("earSlider"), earThreshVal = $("earThreshVal");
 
-      var TIMINGS = {
-        FACE_INTERVAL_MS: 200,
-        PHONE_INTERVAL_MS: 450,
-        FACE_MISSING_MS: 600,
-        SLEEP_CLOSED_MS: 1000,
-        PHONE_CONFIDENCE: 0.42
-      };
+      let earThresh = 0.21, running = false, stream = null, coco = null, faceMesh = null;
+      let detectTimer = null, secTimer = null, faceBusy = false, phoneBusy = false;
+      let phoneBoxes = [], lm = null, faceMissAt = null, eyesShutAt = null;
+      let state = "standby", focusSec = 0, activeAudio = null, previewKey = null, actx = null;
 
-      var RIGHT_EYE_IDX = [362, 385, 387, 263, 373, 380];
-      var LEFT_EYE_IDX = [33, 160, 158, 133, 153, 144];
+      // IndexedDB helper for persistent custom MP3s
+      const dbOp = (mode, fn) => new Promise((res) => {
+        if (!window.indexedDB) return res(null);
+        const r = indexedDB.open("SmartStudyAudioDB", 1);
+        r.onupgradeneeded = () => r.result.createObjectStore("audioSlots", { keyPath: "key" });
+        r.onsuccess = () => {
+          const tx = r.result.transaction("audioSlots", mode);
+          fn(tx.objectStore("audioSlots"), res);
+        };
+        r.onerror = () => res(null);
+      });
 
-      var ALERTS = {
-        phone: { banner: "PUT THE PHONE AWAY!", icon: "📱" },
-        face: { banner: "DONT COVER YOUR FACE!", icon: "🙈" },
-        sleep: { banner: "WAKE UP & STUDY!", icon: "😴" }
-      };
-
-      var SILENT_WAV =
-        "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-
-      // =========================================================
-      // 2. DOM Elements
-      // =========================================================
-      var video = document.getElementById("webcam");
-      var overlay = document.getElementById("overlay");
-      var oCtx = overlay.getContext("2d");
-
-      var procCanvas = document.createElement("canvas");
-      procCanvas.width = DETECT_W;
-      procCanvas.height = DETECT_H;
-      var procCtx = procCanvas.getContext("2d");
-
-      var statusPill = document.getElementById("statusPill");
-      var statusText = document.getElementById("statusText");
-      var focusTimerEl = document.getElementById("focusTimer");
-
-      var camAlertBanner = document.getElementById("camAlertBanner");
-      var alertIcon = document.getElementByIdfont-weight: 700;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .btn-reset {
-      appearance: none;
-      border: none;
-      background: transparent;
-      color: var(--muted);
-      font-size: 0.74rem;
-      padding: 2px 4px;
-      border-radius: 4px;
-      cursor: pointer;
-      display: none;
-      flex-shrink: 0;
-    }
-
-    .btn-reset.visible {
-      display: inline-block;
-    }
-
-    .status-chip {
-      display: inline-flex;
-      align-items: center;
-      width: fit-content;
-      max-width: 100%;
-      padding: 2px 7px;
-      border-radius: 999px;
-      font-size: 0.64rem;
-      font-weight: 700;
-      background: var(--yellow-bg);
-      color: #fde047;
-      white-space: nowrap;
-    }
-
-    .status-chip.saved {
-      background: var(--green-bg);
-      color: #34d399;
-    }
-
-    .file-caption {
-      display: block;
-      width: 100%;
-      font-size: 0.64rem;
-      color: #71717a;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .card-actions {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      margin-top: auto;
-    }
-
-    .btn-card {
-      appearance: none;
-      width: 100%;
-      border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--text);
-      border-radius: 9px;
-      padding: 6px 4px;
-      font-size: 0.68rem;
-      font-weight: 600;
-      text-align: center;
-      cursor: pointer;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .btn-card:active {
-      background: rgba(255, 255, 255, 0.12);
-    }
-
-    .btn-card.upload {
-      background: rgba(59, 130, 246, 0.14);
-      border-color: rgba(59, 130, 246, 0.3);
-      color: #93c5fd;
-    }
-
-    /* Sensitivity Slider Card */
-    .slider-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 11px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      width: 100%;
-    }
-
-    .slider-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 0.8rem;
-      font-weight: 600;
-    }
-
-    .slider-val {
-      color: #60a5fa;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-    }
-
-    input[type="range"] {
-      width: 100%;
-      accent-color: var(--accent);
-      cursor: pointer;
-    }
-
-    .slider-hints {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.68rem;
-      color: var(--muted);
-    }
-  </style>
-</head>
-<body>
-  <main class="app">
-    <!-- Top Header -->
-    <header class="topbar">
-      <div class="brand">
-        <h1>Smart Study Monitor</h1>
-        <div class="timer-row">
-          <span>Focus</span>
-          <strong id="focusTimer">00:00:00</strong>
-        </div>
-      </div>
-      <div id="statusPill" class="status-pill" aria-live="polite">
-        <span class="dot"></span>
-        <span id="statusText">STANDBY</span>
-      </div>
-    </header>
-
-    <!-- Camera Card (4:3, rounded 20px) -->
-    <section class="camera-card">
-      <video id="webcam" playsinline autoplay muted></video>
-      <canvas id="overlay"></canvas>
-
-      <!-- Red Alert Banner at Top -->
-      <div id="camAlertBanner" class="cam-alert-banner" role="alert" aria-live="assertive">
-        <span id="alertIcon">🚨</span>
-        <span id="alertText">ALERT</span>
-      </div>
-
-      <!-- Compact Bottom Stats Bar -->
-      <div class="cam-bottom-bar">
-        <div class="stats-pills">
-          <span class="stat-pill">EAR <strong id="earValue">--</strong></span>
-          <span class="stat-pill">Face <strong id="faceValue">--</strong></span>
-          <span class="stat-pill">Phone <strong id="phoneValue">--</strong></span>
-        </div>
-        <button id="stopBtn" class="btn-stop" type="button">Stop</button>
-      </div>
-
-      <!-- Start Overlay -->
-      <div id="startOverlay" class="start-overlay">
-        <div class="hero-icon">📚</div>
-        <h2>AI Focus Guard</h2>
-        <p>Detects phone usage, hidden faces, and eye closure locally on your device.</p>
-        <button id="startBtn" class="btn-primary" type="button">Start Study Monitor</button>
-        <div id="errorMsg" class="error-msg"></div>
-      </div>
-    </section>
-
-    <!-- 3-Column Sound Grid -->
-    <section class="sound-grid" aria-label="Alert Sounds">
-      <!-- Card 1: Phone -->
-      <article id="cardPhone" class="sound-card">
-        <div class="card-head">
-          <div class="card-title-wrap">
-            <span class="card-icon">📱</span>
-            <span class="card-title">Phone</span>
-          </div>
-          <button id="resetPhone" class="btn-reset" type="button" data-reset="phone" title="Revert to Built-in">↺</button>
-        </div>
-        <div id="chipPhone" class="status-chip">Built-in</div>
-        <span id="filePhone" class="file-caption">IAS ki taiyari...</span>
-        <div class="card-actions">
-          <button class="btn-card" type="button" data-test="phone">▶ Test</button>
-          <button class="btn-card upload" type="button" data-upload-btn="phone">📁 Upload MP3</button>
-          <input type="file" accept="audio/*" hidden data-upload-input="phone" />
-        </div>
-      </article>
-
-      <!-- Card 2: Face -->
-      <article id="cardFace" class="sound-card">
-        <div class="card-head">
-          <div class="card-title-wrap">
-            <span class="card-icon">🙈</span>
-            <span class="card-title">Face</span>
-          </div>
-          <button id="resetFace" class="btn-reset" type="button" data-reset="face" title="Revert to Built-in">↺</button>
-        </div>
-        <div id="chipFace" class="status-chip">Built-in</div>
-        <span id="fileFace" class="file-caption">Babu muh dikhao...</span>
-        <div class="card-actions">
-          <button class="btn-card" type="button" data-test="face">▶ Test</button>
-          <button class="btn-card upload" type="button" data-upload-btn="face">📁 Upload MP3</button>
-          <input type="file" accept="audio/*" hidden data-upload-input="face" />
-        </div>
-      </article>
-
-      <!-- Card 3: Sleep -->
-      <article id="cardSleep" class="sound-card">
-        <div class="card-head">
-          <div class="card-title-wrap">
-            <span class="card-icon">😴</span>
-            <span class="card-title">Sleep</span>
-          </div>
-          <button id="resetSleep" class="btn-reset" type="button" data-reset="sleep" title="Revert to Built-in">↺</button>
-        </div>
-        <div id="chipSleep" class="status-chip">Built-in</div>
-        <span id="fileSleep" class="file-caption">Uth ja uth ja...</span>
-        <div class="card-actions">
-          <button class="btn-card" type="button" data-test="sleep">▶ Test</button>
-          <button class="btn-card upload" type="button" data-upload-btn="sleep">📁 Upload MP3</button>
-          <input type="file" accept="audio/*" hidden data-upload-input="sleep" />
-        </div>
-      </article>
-    </section>
-
-    <!-- Sensitivity Slider (0.14 to 0.30, default 0.21) -->
-    <section class="slider-card">
-      <div class="slider-top">
-        <label for="earSlider">👁️ Eye Sensitivity (EAR)</label>
-        <span id="earThresholdVal" class="slider-val">0.21</span>
-      </div>
-      <input id="earSlider" type="range" min="0.14" max="0.30" step="0.01" value="0.21" />
-      <div class="slider-hints">
-        <span>0.14 (Strict)</span>
-        <span>0.21 (Default)</span>
-        <span>0.30 (Sensitive)</span>
-      </div>
-    </section>
-  </main>
-
-  <script>
-    document.addEventListener("DOMContentLoaded", function () {
-      "use strict";
-
-      // =========================================================
-      // 1. Constants & Landmark Indices
-      // =========================================================
-      var DETECT_W = 320;
-      var DETECT_H = 240;
-
-      var TIMINGS = {
-        FACE_INTERVAL_MS: 200,
-        PHONE_INTERVAL_MS: 450,
-        FACE_MISSING_MS: 600,
-        SLEEP_CLOSED_MS: 1000,
-        PHONE_CONFIDENCE: 0.42
-      };
-
-      // Full MediaPipe FaceMesh eye landmark indices
-      var RIGHT_EYE_IDX = [362, 385, 387, 263, 373, 380];
-      var LEFT_EYE_IDX = [33, 160, 158, 133, 153, 144];
-
-      var ALERTS = {
-        phone: {
-          banner: "PUT THE PHONE AWAY!",
-          icon: "📱",
-          speech: "IAS ki taiyari chhod do",
-          defaultDesc: "IAS ki taiyari..."
-        },
-        face: {
-          banner: "DONT COVER YOUR FACE!",
-          icon: "🙈",
-          speech: "Babu koi nahi dekh raha hai muh dikhao",
-          defaultDesc: "Babu muh dikhao..."
-        },
-        sleep: {
-          banner: "WAKE UP & STUDY!",
-          icon: "😴",
-          speech: "Uth ja uth ja",
-          defaultDesc: "Uth ja uth ja..."
-        }
-      };
-
-      var SILENT_WAV =
-        "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-
-      // =========================================================
-      // 2. DOM Elements
-      // =========================================================
-      var video = document.getElementById("webcam");
-      var overlay = document.getElementById("overlay");
-      var oCtx = overlay.getContext("2d");
-
-      var procCanvas = document.createElement("canvas");
-      procCanvas.width = DETECT_W;
-      procCanvas.height = DETECT_H;
-      var procCtx = procCanvas.getContext("2d");
-
-      var statusPill = document.getElementById("statusPill");
-      var statusText = document.getElementById("statusText");
-      var focusTimerEl = document.getElementById("focusTimer");
-
-      var camAlertBanner = document.getElementById("camAlertBanner");
-      var alertIcon = document.getElementById("alertIcon");
-      var alertText = document.getElementById("alertText");
-
-      var startOverlay = document.getElementById("startOverlay");
-      var startBtn = document.getElementById("startBtn");
-      var stopBtn = document.getElementById("stopBtn");
-      var errorMsg = document.getElementById("errorMsg");
-
-      var earValueEl = document.getElementById("earValue");
-      var faceValueEl = document.getElementById("faceValue");
-      var phoneValueEl = document.getElementById("phoneValue");
-
-      var earSlider = document.getElementById("earSlider");
-      var earThresholdVal = document.getElementById("earThresholdVal");
-
-      // =========================================================
-      // 3. IndexedDB Storage (StudyMonitorAudioDB)
-      // =========================================================
-      var DB_NAME = "StudyMonitorAudioDB";
-      var STORE_NAME = "audioSlots";
-
-      function openAudioDB() {
-        return new Promise(function (resolve, reject) {
-          if (!window.indexedDB) {
-            reject(new Error("IndexedDB unavailable"));
-            return;
+      const slots = {};
+      ["phone", "face", "sleep"].forEach((k) => {
+        const el = new Audio(FILES[k].url);
+        el.preload = "auto"; el.playsInline = true;
+        slots[k] = { el, customUrl: null, customName: null, ready: true };
+        const render = () => {
+          const s = slots[k], chip = $("chip-" + k), fn = $("fn-" + k), rst = $("rst-" + k);
+          if (s.customUrl) {
+            chip.textContent = "Saved MP3 ✓"; chip.className = "chip";
+            fn.textContent = s.customName; rst.classList.add("show");
+          } else {
+            chip.textContent = s.ready ? "Hosted ✓" : "Missing";
+            chip.className = s.ready ? "chip" : "chip warn";
+            fn.textContent = FILES[k].name; rst.classList.remove("show");
           }
-          var req = window.indexedDB.open(DB_NAME, 1);
-          req.onupgradeneeded = function () {
-            var db = req.result;
-            if (!db.objectStoreNames.contains(STORE_NAME)) {
-              db.createObjectStore(STORE_NAME, { keyPath: "key" });
+        };
+        el.addEventListener("loadeddata", () => { if (!el.dataset.u) { slots[k].ready = true; render(); } });
+        el.addEventListener("error", () => { if (!el.dataset.u && !slots[k].customUrl) { slots[k].ready = false; render(); } });
+        el.addEventListener("ended", () => { if (previewKey === k) stopAudio(); });
+        render();
+
+        $("up-" + k).addEventListener("click", () => $("in-" + k).click());
+        $("in-" + k).addEventListener("change", (e) => {
+          const f = e.target.files && e.target.files[0]; if (!f) return;
+          if (slots[k].customUrl) URL.revokeObjectURL(slots[k].customUrl);
+          slots[k].customUrl = URL.createObjectURL(f); slots[k].customName = f.name;
+          el.src = slots[k].customUrl; el.load(); render();
+          dbOp("readwrite", (st, res) => { st.put({ key: k, mode: "mp3", mp3Blob: f, mp3Name: f.name }); res(); });
+          e.target.value = "";
+        });
+        $("rst-" + k).addEventListener("click", () => {
+          if (slots[k].customUrl) URL.revokeObjectURL(slots[k].customUrl);
+          slots[k].customUrl = null; slots[k].customName = null; slots[k].ready = true;
+          el.pause(); el.src = FILES[k].url; el.load(); render();
+          dbOp("readwrite", (st, res) => { st.delete(k); res(); });
+        });
+        $("tst-" + k).addEventListener("click", () => {
+          unlockAudio();
+          if (previewKey === k) return stopAudio();
+          stopAudio(); previewKey = k;
+          el.loop = false; el.muted = false; el.currentTime = 0;
+          $("tst-" + k).textContent = "⏹ Stop"; $("tst-" + k).classList.add("playing");
+          el.play().catch(() => { beep(k); setTimeout(() => { if (previewKey === k) stopAudio(); }, 500); });
+        });
+      });
+
+      dbOp("readonly", (st, res) => {
+        const g = st.getAll();
+        g.onsuccess = () => {
+          (g.result || []).forEach((rec) => {
+            const s = slots[rec.key];
+            if (s && rec.mp3Blob) {
+              s.customUrl = URL.createObjectURL(rec.mp3Blob); s.customName = rec.mp3Name || "Saved MP3";
+              s.el.src = s.customUrl; s.el.load();
+              $("chip-" + rec.key).textContent = "Saved MP3 ✓"; $("fn-" + rec.key).textContent = s.customName;
+              $("rst-" + rec.key).classList.add("show");
             }
-          };
-          req.onsuccess = function () { resolve(req.result); };
-          req.onerror = function () { reject(req.error); };
-        });
-      }
-
-      function saveAudioRecord(record) {
-        return openAudioDB().then(function (db) {
-          return new Promise(function (resolve, reject) {
-            var tx = db.transaction(STORE_NAME, "readwrite");
-            tx.objectStore(STORE_NAME).put(record);
-            tx.oncomplete = function () { resolve(); };
-            tx.onerror = function () { reject(tx.error); };
           });
-        }).catch(function () {});
-      }
-
-      function deleteAudioRecord(key) {
-        return openAudioDB().then(function (db) {
-          return new Promise(function (resolve, reject) {
-            var tx = db.transaction(STORE_NAME, "readwrite");
-            tx.objectStore(STORE_NAME).delete(key);
-            tx.oncomplete = function () { resolve(); };
-            tx.onerror = function () { reject(tx.error); };
-          });
-        }).catch(function () {});
-      }
-
-      function loadAllAudioRecords() {
-        return openAudioDB().then(function (db) {
-          return new Promise(function (resolve) {
-            var tx = db.transaction(STORE_NAME, "readonly");
-            var req = tx.objectStore(STORE_NAME).getAll();
-            req.onsuccess = function () { resolve(req.result || []); };
-            req.onerror = function () { resolve([]); };
-          });
-        }).catch(function () { return []; });
-      }
-
-      // =========================================================
-      // 4. Sound Slots & Audio / Hindi Speech Engine
-      // =========================================================
-      var soundSlots = {
-        phone: {
-          cardEl: document.getElementById("cardPhone"),
-          chipEl: document.getElementById("chipPhone"),
-          fileEl: document.getElementById("filePhone"),
-          resetEl: document.getElementById("resetPhone"),
-          mode: "builtin",
-          mp3Url: null,
-          mp3Name: null,
-          audioEl: new Audio()
-        },
-        face: {
-          cardEl: document.getElementById("cardFace"),
-          chipEl: document.getElementById("chipFace"),
-          fileEl: document.getElementById("fileFace"),
-          resetEl: document.getElementById("resetFace"),
-          mode: "builtin",
-          mp3Url: null,
-          mp3Name: null,
-          audioEl: new Audio()
-        },
-        sleep: {
-          cardEl: document.getElementById("cardSleep"),
-          chipEl: document.getElementById("chipSleep"),
-          fileEl: document.getElementById("fileSleep"),
-          resetEl: document.getElementById("resetSleep"),
-          mode: "builtin",
-          mp3Url: null,
-          mp3Name: null,
-          audioEl: new Audio()
-        }
-      };
-
-      Object.keys(soundSlots).forEach(function (k) {
-        var el = soundSlots[k].audioEl;
-        el.loop = true;
-        el.preload = "auto";
-        el.playsInline = true;
+          res();
+        };
       });
 
-      function renderSoundCard(key) {
-        var s = soundSlots[key];
-        if (s.mode === "mp3" && s.mp3Url) {
-          s.chipEl.textContent = "Saved MP3 ✓";
-          s.chipEl.classList.add("saved");
-          s.fileEl.textContent = s.mp3Name || "Saved MP3";
-          s.fileEl.title = s.mp3Name || "Saved MP3";
-          s.resetEl.classList.add("visible");
-        } else {
-          s.chipEl.textContent = "Built-in";
-          s.chipEl.classList.remove("saved");
-          s.fileEl.textContent = ALERTS[key].defaultDesc;
-          s.fileEl.title = ALERTS[key].defaultDesc;
-          s.resetEl.classList.remove("visible");
-        }
-      }
+      earSlider.addEventListener("input", () => { earThresh = +earSlider.value; earThreshVal.textContent = earThresh.toFixed(2); });
 
-      // Auto-load saved MP3 files from IndexedDB
-      loadAllAudioRecords().then(function (records) {
-        records.forEach(function (rec) {
-          var s = soundSlots[rec.key];
-          if (!s || rec.mode !== "mp3" || !rec.mp3Blob) return;
-          if (s.mp3Url) URL.revokeObjectURL(s.mp3Url);
-          s.mode = "mp3";
-          s.mp3Url = URL.createObjectURL(rec.mp3Blob);
-          s.mp3Name = rec.mp3Name || "Saved MP3";
-          s.audioEl.src = s.mp3Url;
-          renderSoundCard(rec.key);
-        });
-      });
-
-      // Attach Upload MP3 & Reset listeners immediately
-      document.querySelectorAll("[data-upload-btn]").forEach(function (btn) {
-        var key = btn.getAttribute("data-upload-btn");
-        var input = document.querySelector('[data-upload-input="' + key + '"]');
-        btn.addEventListener("click", function () {
-          if (input) input.click();
-        });
-      });
-
-      document.querySelectorAll("[data-upload-input]").forEach(function (input) {
-        input.addEventListener("change", function (e) {
-          var key = input.getAttribute("data-upload-input");
-          var file = e.target.files && e.target.files[0];
-          if (!file) return;
-          var s = soundSlots[key];
-          if (s.mp3Url) URL.revokeObjectURL(s.mp3Url);
-          s.mode = "mp3";
-          s.mp3Url = URL.createObjectURL(file);
-          s.mp3Name = file.name;
-          s.audioEl.src = s.mp3Url;
-          s.audioEl.load();
-          renderSoundCard(key);
-          saveAudioRecord({
-            key: key,
-            mode: "mp3",
-            mp3Blob: file,
-            mp3Name: file.name
-          });
-          input.value = "";
-        });
-      });
-
-      document.querySelectorAll("[data-reset]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          var key = btn.getAttribute("data-reset");
-          var s = soundSlots[key];
-          if (s.mp3Url) {
-            URL.revokeObjectURL(s.mp3Url);
-            s.mp3Url = null;
-          }
-          s.mode = "builtin";
-          s.mp3Name = null;
-          s.audioEl.pause();
-          s.audioEl.removeAttribute("src");
-          renderSoundCard(key);
-          deleteAudioRecord(key);
-        });
-      });
-
-      // Audio Unlock, Tone Chime & Hindi Speech Synthesis
-      var audioCtx = null;
-      var selectedVoice = null;
-      var activeAudioKey = null;
-      var speechLoopTimer = null;
-      var activeOscs = [];
-      var testStopTimer = null;
-
-      function pickHindiVoice() {
-        if (!("speechSynthesis" in window)) return;
-        var voices = window.speechSynthesis.getVoices();
-        if (!voices || !voices.length) return;
-        selectedVoice =
-          voices.find(function (v) { return v.lang.toLowerCase() === "hi-in"; }) ||
-          voices.find(function (v) { return v.lang.toLowerCase().indexOf("hi") === 0; }) ||
-          voices.find(function (v) { return v.lang.toLowerCase() === "en-in"; }) ||
-          voices[0];
-      }
-
-      if ("speechSynthesis" in window) {
-        pickHindiVoice();
-        window.speechSynthesis.addEventListener("voiceschanged", pickHindiVoice);
-      }
-
-      function unlockMobileAudio() {
+      function beep(k) {
         try {
-          var AC = window.AudioContext || window.webkitAudioContext;
-          if (AC) {
-            if (!audioCtx) audioCtx = new AC();
-            if (audioCtx.state === "suspended") audioCtx.resume();
-            var buf = audioCtx.createBuffer(1, 1, 22050);
-            var src = audioCtx.createBufferSource();
-            src.buffer = buf;
-            src.connect(audioCtx.destination);
-            src.start(0);
-          }
-        } catch (e) {}
+          actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+          const o = actx.createOscillator(), g = actx.createGain();
+          o.frequency.value = k === "phone" ? 880 : k === "face" ? 660 : 520;
+          g.gain.setValueAtTime(0.18, actx.currentTime);
+          g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + 0.25);
+          o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.26);
+        } catch (_) {}
+      }
 
-        try {
-          if ("speechSynthesis" in window) {
-            window.speechSynthesis.cancel();
-            var u = new SpeechSynthesisUtterance(" ");
-            u.volume = 0;
-            u.rate = 10;
-            window.speechSynthesis.speak(u);
-          }
-        } catch (e) {}
-
-        Object.keys(soundSlots).forEach(function (k) {
-          var s = soundSlots[k];
-          var hasCustom = s.mode === "mp3" && s.mp3Url;
-          if (!hasCustom) s.audioEl.src = SILENT_WAV;
-          s.audioEl.muted = true;
-          var p = s.audioEl.play();
-          if (p && typeof p.then === "function") {
-            p.then(function () {
-              s.audioEl.pause();
-              s.audioEl.currentTime = 0;
-              s.audioEl.muted = false;
-              if (!hasCustom) s.audioEl.removeAttribute("src");
-            }).catch(function () {
-              s.audioEl.muted = false;
-              if (!hasCustom) s.audioEl.removeAttribute("src");
+      function unlockAudio() {
+        Object.keys(slots).forEach((k) => {
+          const s = slots[k], el = s.el, tgt = s.customUrl || FILES[k].url;
+          el.muted = true;
+          el.play().then(() => { if (activeAudio !== k && previewKey !== k) { el.pause(); el.currentTime = 0; } el.muted = false; })
+            .catch(() => {
+              el.dataset.u = "1"; el.src = SILENT;
+              el.play().then(() => { el.pause(); el.currentTime = 0; el.muted = false; el.src = tgt; delete el.dataset.u; el.load(); })
+                .catch(() => { el.muted = false; el.src = tgt; delete el.dataset.u; });
             });
-          }
         });
       }
 
-      function stopOscillators() {
-        activeOscs.forEach(function (o) {
-          try { o.stop(); } catch (e) {}
-          try { o.disconnect(); } catch (e) {}
+      function stopAudio() {
+        activeAudio = null; previewKey = null;
+        ["phone", "face", "sleep"].forEach((k) => {
+          slots[k].el.pause(); slots[k].el.currentTime = 0;
+          $("card-" + k).classList.remove("active");
+          $("tst-" + k).textContent = "▶ Test"; $("tst-" + k).classList.remove("playing");
         });
-        activeOscs = [];
       }
 
-      function playAlertTone(type) {
-        if (!audioCtx) {
-          var AC = window.AudioContext || window.webkitAudioContext;
-          if (AC) audioCtx = new AC();
-        }
-        if (!audioCtx) return;
-        if (audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
-
-        var now = audioCtx.currentTime;
-        function scheduleTone(freq, delay, dur, wave, vol) {
-          var osc = audioCtx.createOscillator();
-          var gain = audioCtx.createGain();
-          osc.type = wave;
-          osc.frequency.setValueAtTime(freq, now + delay);
-          gain.gain.setValueAtTime(0.001, now + delay);
-          gain.gain.exponentialRampToValueAtTime(vol, now + delay + 0.015);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.start(now + delay);
-          osc.stop(now + delay + dur + 0.02);
-          activeOscs.push(osc);
-        }
-
-        if (type === "phone") {
-          scheduleTone(220, 0.0, 0.24, "sawtooth", 0.22);
-          scheduleTone(300, 0.0, 0.24, "sawtooth", 0.16);
-          scheduleTone(220, 0.28, 0.22, "sawtooth", 0.22);
-        } else if (type === "face") {
-          scheduleTone(660, 0.0, 0.15, "triangle", 0.25);
-          scheduleTone(990, 0.14, 0.24, "triangle", 0.25);
-        } else {
-          scheduleTone(1160, 0.0, 0.12, "square", 0.24);
-          scheduleTone(880, 0.14, 0.12, "square", 0.24);
-          scheduleTone(1160, 0.28, 0.14, "square", 0.24);
-        }
+      function playAlert(k) {
+        if (activeAudio === k) return;
+        stopAudio(); activeAudio = k;
+        $("card-" + k).classList.add("active");
+        const el = slots[k].el; el.muted = false; el.loop = true; el.currentTime = 0;
+        el.play().catch(() => beep(k));
       }
 
-      function speakBuiltinLoop(key) {
-        if (activeAudioKey !== key) return;
-        if (!("speechSynthesis" in window)) return;
-        pickHindiVoice();
+      const ear = (pts, i) => {
+        const d = (a, b) => Math.hypot((pts[a].x - pts[b].x) * 320, (pts[a].y - pts[b].y) * 240);
+        const h = d(i[0], i[3]); return h > 1e-4 ? (d(i[1], i[5]) + d(i[2], i[4])) / (2 * h) : 0;
+      };
 
-        var u = new SpeechSynthesisUtterance(ALERTS[key].speech);
-        if (selectedVoice) u.voice = selectedVoice;
-        u.lang = "hi-IN";
-        u.rate = 1.12;
-        u.pitch = 1.15;
-        u.volume = 1.0;
-
-        var done = false;
-        function next() {
-          if (done) return;
-          done = true;
-          if (activeAudioKey !== key) return;
-          speechLoopTimer = setTimeout(function () {
-            if (activeAudioKey === key) {
-              playAlertTone(key);
-              speakBuiltinLoop(key);
-            }
-          }, 420);
-        }
-
-        u.onend = next;
-        u.onerror = next;
-        setTimeout(function () {
-          if (!done && activeAudioKey === key && !window.speechSynthesis.speaking) {
-            next();
+      function updateState() {
+        if (!running) return;
+        const now = performance.now();
+        const phoneOn = phoneBoxes.length > 0;
+        const faceOff = faceMissAt && (now - faceMissAt > 600);
+        const sleepOn = eyesShutAt && (now - eyesShutAt > 1000);
+        const next = phoneOn ? "phone" : faceOff ? "face" : sleepOn ? "sleep" : "focused";
+        if (next !== state) {
+          state = next;
+          if (next === "focused") {
+            stopAudio(); banner.classList.remove("show");
+            badge.className = "badge focused"; badge.textContent = "FOCUSED";
+          } else {
+            badge.className = "badge alert"; badge.textContent = "ALERT";
+            banner.textContent = FILES[next].msg; banner.classList.add("show");
+            playAlert(next);
           }
-        }, 6500);
+        }
+        overlay.width = 320; overlay.height = 240;
+        oCtx.clearRect(0, 0, 320, 240);
+        if (lm) {
+          oCtx.fillStyle = eyesShutAt ? "#ef4444" : "#34d399";
+          [L_EYE, R_EYE].forEach((g) => g.forEach((idx) => {
+            oCtx.beginPath(); oCtx.arc((1 - lm[idx].x) * 320, lm[idx].y * 240, 2, 0, 7); oCtx.fill();
+          }));
+        }
+        phoneBoxes.forEach((b) => {
+          oCtx.strokeStyle = "#ef4444"; oCtx.lineWidth = 2;
+          oCtx.strokeRect(320 - b.bbox[0] - b.bbox[2], b.bbox[1], b.bbox[2], b.bbox[3]);
+        });
+      }
 
+      function tick250ms() {
+        if (!running || video.readyState < 2 || !video.videoWidth) return;
+        const vw = video.videoWidth, vh = video.videoHeight, r = 4 / 3, vr = vw / vh;
+        const sw = vr > r ? vh * r : vw, sh = vr > r ? vh : vw / r;
+        pCtx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, 320, 240);
+
+        if (!faceBusy && faceMesh) {
+          faceBusy = true;
+          faceMesh.send({ image: proc }).catch(() => {}).finally(() => { faceBusy = false; });
+        }
+        if (!phoneBusy && coco) {
+          phoneBusy = true;
+          coco.detect(proc).then((preds) => {
+            if (!running) return;
+            phoneBoxes = preds.filter((p) => p.class === "cell phone" && p.score >= 0.42);
+            phoneVal.textContent = phoneBoxes.length ? Math.round(phoneBoxes[0].score * 100) + "%" : "None";
+            updateState();
+          }).catch(() => {}).finally(() => { phoneBusy = false; });
+        }
+      }
+
+      async function startMonitor() {
+        errBox.classList.remove("show"); stopAudio(); unlockAudio();
+        startBtn.disabled = true; startBtn.textContent = "Loading AI & Camera...";
+        badge.className = "badge loading"; badge.textContent = "LOADING";
         try {
-          window.speechSynthesis.speak(u);
+          if (!navigator.mediaDevices?.getUserMedia) throw new Error("Open via HTTPS or localhost for camera.");
+          const camP = navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+          while (!window.cocoSsd || !window.FaceMesh) await new Promise((r) => setTimeout(r, 150));
+          if (!coco) coco = await window.cocoSsd.load({ base: "lite_mobilenet_v2" });
+          if (!faceMesh) {
+            faceMesh = new window.FaceMesh({ locateFile: (f) => "https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/" + f });
+            faceMesh.setOptions({ maxNumFaces: 1, refineLandmarks: false, minDetectionConfidence: 0.55, minTrackingConfidence: 0.55 });
+            faceMesh.onResults((res) => {
+              if (!running) return;
+              const now = performance.now(), f = res.multiFaceLandmarks;
+              if (f && f.length) {
+                lm = f[0]; faceMissAt = null; faceVal.textContent = "OK";
+                const avg = (ear(lm, L_EYE) + ear(lm, R_EYE)) / 2;
+                earVal.textContent = avg.toFixed(2);
+                eyesShutAt = avg < earThresh ? (eyesShutAt || now) : null;
+              } else {
+                lm = null; eyesShutAt = null; earVal.textContent = "--";
+                faceMissAt = faceMissAt || now;
+                faceVal.textContent = now - faceMissAt > 600 ? "Hidden" : "Wait";
+              }
+              updateState();
+            });
+            if (faceMesh.initialize) await faceMesh.initialize();
+          }
+          stream = await camP; video.srcObject = stream; await video.play();
+          running = true; lm = null; phoneBoxes = []; faceMissAt = null; eyesShutAt = null; state = "standby";
+          startOverlay.classList.add("hidden"); stopBtn.classList.add("show");
+          updateState();
+          detectTimer = setInterval(tick250ms, 250);
+          secTimer = setInterval(() => {
+            if (running && state === "focused") {
+              focusSec++;
+              const h = String(Math.floor(focusSec / 3600)).padStart(2, "0"), m = String(Math.floor((focusSec % 3600) / 60)).padStart(2, "0"), s = String(focusSec % 60).padStart(2, "0");
+              timerVal.textContent = `${h}:${m}:${s}`;
+            }
+          }, 1000);
         } catch (e) {
-          next();
+          stopMonitor(); errBox.textContent = e.message || "Camera or AI failed."; errBox.classList.add("show");
+        } finally {
+          startBtn.disabled = false; startBtn.textContent = "Start Study Monitor";
         }
-      }
-
-      function stopAllAudio() {
-        activeAudioKey = null;
-        if (speechLoopTimer) {
-          clearTimeout(speechLoopTimer);
-          speechLoopTimer = null;
-        }
-        stopOscillators();
-
-        if ("speechSynthesis" in window) {
-          try { window.speechSynthesis.cancel(); } catch (e) {}
-        }
-
-        Object.keys(soundSlots).forEach(function (k) {
-          var s = soundSlots[k];
-          s.cardEl.classList.remove("active-alert");
-          try {
-            s.audioEl.pause();
-            s.audioEl.currentTime = 0;
-          } catch (e) {}
-        });
-      }
-
-      function startAlertAudio(key) {
-        if (activeAudioKey === key) return;
-        stopAllAudio();
-        activeAudioKey = key;
-
-        var s = soundSlots[key];
-        s.cardEl.classList.add("active-alert");
-
-        if (s.mode === "mp3" && s.mp3Url) {
-          s.audioEl.muted = false;
-          s.audioEl.loop = true;
-          var p = s.audioEl.play();
-          if (p && typeof p.catch === "function") {
-            p.catch(function () {
-              playAlertTone(key);
-              speakBuiltinLoop(key);
-            });
-          }
-          return;
-        }
-
-        playAlertTone(key);
-        speakBuiltinLoop(key);
-      }
-
-      // Attach Test buttons immediately
-      document.querySelectorAll("[data-test]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          unlockMobileAudio();
-          var key = btn.getAttribute("data-test");
-          if (testStopTimer) clearTimeout(testStopTimer);
-
-          if (activeAudioKey === key && (!isRunning || activeState === "focused")) {
-            stopAllAudio();
-            return;
-          }
-          startAlertAudio(key);
-          testStopTimer = setTimeout(function () {
-            if (!isRunning || activeState === "focused") {
-              stopAllAudio();
-            }
-          }, 3500);
-        });
-      });
-
-      // Attach Sensitivity Slider immediately
-      var earThreshold = parseFloat(earSlider.value);
-      earSlider.addEventListener("input", function () {
-        earThreshold = parseFloat(earSlider.value);
-        earThresholdVal.textContent = earThreshold.toFixed(2);
-      });
-
-      // =========================================================
-      // 5. AI Models & Non-Blocking Detection Loops (200ms / 450ms)
-      // =========================================================
-      var faceMesh = null;
-      var cocoModel = null;
-      var mediaStream = null;
-
-      var isRunning = false;
-      var faceTimerId = null;
-      var phoneTimerId = null;
-      var focusTimerId = null;
-
-      var faceBusy = false;
-      var phoneBusy = false;
-
-      var latestLandmarks = null;
-      var latestEyesClosed = false;
-      var latestPhoneBoxes = [];
-
-      var isPhoneDetected = false;
-      var isFaceHidden = false;
-      var isSleeping = false;
-
-      var faceMissingSince = null;
-      var eyesClosedSince = null;
-
-      var activeState = "standby";
-      var focusedSeconds = 0;
-
-      function formatTime(sec) {
-        var h = Math.floor(sec / 3600);
-        var m = Math.floor((sec % 3600) / 60);
-        var s = sec % 60;
-        return [h, m, s].map(function (v) {
-          return String(v).padStart(2, "0");
-        }).join(":");
-      }
-
-      function captureDownscaledFrame() {
-        var vw = video.videoWidth;
-        var vh = video.videoHeight;
-        if (!vw || !vh) return false;
-
-        var targetRatio = DETECT_W / DETECT_H;
-        var videoRatio = vw / vh;
-        var sx = 0, sy = 0, sw = vw, sh = vh;
-
-        if (videoRatio > targetRatio) {
-          sw = vh * targetRatio;
-          sx = (vw - sw) / 2;
-        } else {
-          sh = vw / targetRatio;
-          sy = (vh - sh) / 2;
-        }
-
-        procCtx.drawImage(video, sx, sy, sw, sh, 0, 0, DETECT_W, DETECT_H);
-        return true;
-      }
-
-      function distPx(a, b) {
-        return Math.hypot((a.x - b.x) * DETECT_W, (a.y - b.y) * DETECT_H);
-      }
-
-      function computeEAR(landmarks, idx) {
-        var v1 = distPx(landmarks[idx[1]], landmarks[idx[5]]);
-        var v2 = distPx(landmarks[idx[2]], landmarks[idx[4]]);
-        var horiz = distPx(landmarks[idx[0]], landmarks[idx[3]]);
-        return horiz > 1e-5 ? (v1 + v2) / (2.0 * horiz) : 0;
-      }
-
-      function evaluatePriorityState() {
-        if (!isRunning) return;
-
-        var nextState = "focused";
-        if (isPhoneDetected) {
-          nextState = "phone";
-        } else if (isFaceHidden) {
-          nextState = "face";
-        } else if (isSleeping) {
-          nextState = "sleep";
-        }
-
-        if (nextState === activeState) return;
-        activeState = nextState;
-
-        if (nextState === "focused") {
-          stopAllAudio();
-          camAlertBanner.classList.remove("visible");
-          statusPill.className = "status-pill focused";
-          statusText.textContent = "FOCUSED";
-        } else {
-          var info = ALERTS[nextState];
-          statusPill.className = "status-pill distracted";
-          statusText.textContent = "DISTRACTED";
-          alertIcon.textContent = info.icon;
-          alertText.textContent = info.banner;
-          camAlertBanner.classList.add("visible");
-          startAlertAudio(nextState);
-        }
-      }
-
-      function drawOverlay() {
-        if (overlay.width !== DETECT_W || overlay.height !== DETECT_H) {
-          overlay.width = DETECT_W;
-          overlay.height = DETECT_H;
-        }
-        oCtx.clearRect(0, 0, DETECT_W, DETECT_H);
-
-        var isAlert = activeState !== "focused" && activeState !== "standby";
-        var pad = 10;
-        var len = 14;
-        oCtx.strokeStyle = isAlert ? "rgba(239, 68, 68, 0.8)" : "rgba(16, 185, 129, 0.55)";
-        oCtx.lineWidth = 2;
-        oCtx.lineCap = "round";
-        oCtx.beginPath();
-        oCtx.moveTo(pad, pad + len); oCtx.lineTo(pad, pad); oCtx.lineTo(pad + len, pad);
-        oCtx.moveTo(DETECT_W - pad - len, pad); oCtx.lineTo(DETECT_W - pad, pad); oCtx.lineTo(DETECT_W - pad, pad + len);
-        oCtx.moveTo(pad, DETECT_H - pad - len); oCtx.lineTo(pad, DETECT_H - pad); oCtx.lineTo(pad + len, DETECT_H - pad);
-        oCtx.moveTo(DETECT_W - pad - len, DETECT_H - pad); oCtx.lineTo(DETECT_W - pad, DETECT_H - pad); oCtx.lineTo(DETECT_W - pad, DETECT_H - pad - len);
-        oCtx.stroke();
-
-        if (latestLandmarks) {
-          oCtx.fillStyle = latestEyesClosed ? "#ef4444" : "#34d399";
-          [LEFT_EYE_IDX, RIGHT_EYE_IDX].forEach(function (group) {
-            for (var i = 0; i < group.length; i++) {
-              var pt = latestLandmarks[group[i]];
-              oCtx.beginPath();
-              oCtx.arc((1 - pt.x) * DETECT_W, pt.y * DETECT_H, 1.8, 0, Math.PI * 2);
-              oCtx.fill();
-            }
-          });
-        }
-
-        for (var j = 0; j < latestPhoneBoxes.length; j++) {
-          var b = latestPhoneBoxes[j].bbox;
-          var mx = DETECT_W - b[0] - b[2];
-          oCtx.strokeStyle = "#ef4444";
-          oCtx.lineWidth = 2;
-          oCtx.strokeRect(mx, b[1], b[2], b[3]);
-        }
-      }
-
-      function onFaceResults(results) {
-        if (!isRunning) return;
-        var now = performance.now();
-        var faces = results.multiFaceLandmarks;
-
-        if (faces && faces.length > 0) {
-          var lm = faces[0];
-          latestLandmarks = lm;
-          faceMissingSince = null;
-          isFaceHidden = false;
-          faceValueEl.textContent = "OK";
-
-          var avgEAR = (computeEAR(lm, LEFT_EYE_IDX) + computeEAR(lm, RIGHT_EYE_IDX)) / 2;
-          earValueEl.textContent = avgEAR.toFixed(2);
-
-          if (avgEAR < earThreshold) {
-            latestEyesClosed = true;
-            if (eyesClosedSince === null) {
-              eyesClosedSince = now;
-            } else if (now - eyesClosedSince >= TIMINGS.SLEEP_CLOSED_MS) {
-              isSleeping = true;
-            }
-          } else {
-            latestEyesClosed = false;
-            eyesClosedSince = null;
-            isSleeping = false;
-          }
-        } else {
-          latestLandmarks = null;
-          latestEyesClosed = false;
-          earValueEl.textContent = "--";
-          eyesClosedSince = null;
-          isSleeping = false;
-
-          if (faceMissingSince === null) {
-            faceMissingSince = now;
-            faceValueEl.textContent = "Wait";
-          } else if (now - faceMissingSince >= TIMINGS.FACE_MISSING_MS) {
-            isFaceHidden = true;
-            faceValueEl.textContent = "Hidden";
-          }
-        }
-
-        evaluatePriorityState();
-        drawOverlay();
-      }
-
-      function scheduleFaceLoop() {
-        if (!isRunning) return;
-        faceTimerId = setTimeout(function () {
-          if (!isRunning) return;
-          if (!faceBusy && faceMesh && video.readyState >= 2 && captureDownscaledFrame()) {
-            faceBusy = true;
-            faceMesh.send({ image: procCanvas })
-              .catch(function () {})
-              .finally(function () {
-                faceBusy = false;
-                scheduleFaceLoop();
-              });
-          } else {
-            scheduleFaceLoop();
-          }
-        }, TIMINGS.FACE_INTERVAL_MS);
-      }
-
-      function schedulePhoneLoop() {
-        if (!isRunning) return;
-        phoneTimerId = setTimeout(function () {
-          if (!isRunning) return;
-          if (!phoneBusy && cocoModel && video.readyState >= 2 && captureDownscaledFrame()) {
-            phoneBusy = true;
-            cocoModel.detect(procCanvas)
-              .then(function (preds) {
-                if (!isRunning) return;
-                var phones = preds.filter(function (p) {
-                  return p.class === "cell phone" && p.score >= TIMINGS.PHONE_CONFIDENCE;
-                });
-                latestPhoneBoxes = phones;
-                isPhoneDetected = phones.length > 0;
-                phoneValueEl.textContent = isPhoneDetected
-                  ? Math.round(phones[0].score * 100) + "%"
-                  : "None";
-                evaluatePriorityState();
-                drawOverlay();
-              })
-              .catch(function () {})
-              .finally(function () {
-                phoneBusy = false;
-                schedulePhoneLoop();
-              });
-          } else {
-            schedulePhoneLoop();
-          }
-        }, TIMINGS.PHONE_INTERVAL_MS);
-      }
-
-      // =========================================================
-      // 6. Start & Stop Lifecycle
-      // =========================================================
-      function initModels() {
-        if (typeof window.cocoSsd === "undefined" || typeof window.FaceMesh === "undefined") {
-          return Promise.reject(new Error("AI scripts are still loading. Check your internet and try again."));
-        }
-
-        var loadCoco = cocoModel
-          ? Promise.resolve(cocoModel)
-          : window.cocoSsd.load({ base: "lite_mobilenet_v2" }).then(function (m) {
-              cocoModel = m;
-              return m;
-            });
-
-        var loadFace = (function () {
-          if (faceMesh) return Promise.resolve(faceMesh);
-          faceMesh = new window.FaceMesh({
-            locateFile: function (file) {
-              return "https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/" + file;
-            }
-          });
-          faceMesh.setOptions({
-            maxNumFaces: 1,
-            refineLandmarks: false,
-            minDetectionConfidence: 0.55,
-            minTrackingConfidence: 0.55
-          });
-          faceMesh.onResults(onFaceResults);
-          if (typeof faceMesh.initialize === "function") {
-            return faceMesh.initialize();
-          }
-          return Promise.resolve();
-        })();
-
-        return Promise.all([loadCoco, loadFace]);
-      }
-
-      function startMonitor() {
-        errorMsg.classList.remove("visible");
-        unlockMobileAudio();
-
-        startBtn.disabled = true;
-        startBtn.textContent = "Loading AI & Camera...";
-        statusPill.className = "status-pill loading";
-        statusText.textContent = "LOADING";
-
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          stopMonitor();
-          errorMsg.textContent = "Camera unavailable. Please open over HTTPS or localhost.";
-          errorMsg.classList.add("visible");
-          startBtn.disabled = false;
-          startBtn.textContent = "Start Study Monitor";
-          return;
-        }
-
-        var camPromise = navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: "user",
-            width: { ideal: 640 },
-            height: { ideal: 480 }
-          },
-          audio: false
-        });
-
-        Promise.all([camPromise, initModels()])
-          .then(function (results) {
-            mediaStream = results[0];
-            video.srcObject = mediaStream;
-
-            return new Promise(function (resolve) {
-              if (video.readyState >= 1) {
-                resolve();
-                return;
-              }
-              video.onloadedmetadata = function () { resolve(); };
-            }).then(function () {
-              return video.play();
-            });
-          })
-          .then(function () {
-            isRunning = true;
-            latestLandmarks = null;
-            latestEyesClosed = false;
-            latestPhoneBoxes = [];
-            isPhoneDetected = false;
-            isFaceHidden = false;
-            isSleeping = false;
-            faceMissingSince = null;
-            eyesClosedSince = null;
-
-            activeState = "standby";
-            evaluatePriorityState();
-            drawOverlay();
-
-            startOverlay.classList.add("hidden");
-            stopBtn.classList.add("visible");
-
-            scheduleFaceLoop();
-            schedulePhoneLoop();
-
-            focusTimerId = setInterval(function () {
-              if (isRunning && activeState === "focused") {
-                focusedSeconds += 1;
-                focusTimerEl.textContent = formatTime(focusedSeconds);
-              }
-            }, 1000);
-          })
-          .catch(function (err) {
-            stopMonitor();
-            errorMsg.textContent =
-              err && err.name === "NotAllowedError"
-                ? "Camera permission denied. Allow camera access and try again."
-                : (err && err.message) || "Unable to start camera or AI models.";
-            errorMsg.classList.add("visible");
-          })
-          .finally(function () {
-            startBtn.disabled = false;
-            startBtn.textContent = "Start Study Monitor";
-          });
       }
 
       function stopMonitor() {
-        isRunning = false;
-
-        if (faceTimerId) { clearTimeout(faceTimerId); faceTimerId = null; }
-        if (phoneTimerId) { clearTimeout(phoneTimerId); phoneTimerId = null; }
-        if (focusTimerId) { clearInterval(focusTimerId); focusTimerId = null; }
-
-        stopAllAudio();
-
-        if (mediaStream) {
-          mediaStream.getTracks().forEach(function (t) { t.stop(); });
-          mediaStream = null;
-        }
-        video.srcObject = null;
-
-        if (overlay.width && overlay.height) {
-          oCtx.clearRect(0, 0, overlay.width, overlay.height);
-        }
-
-        activeState = "standby";
-        isPhoneDetected = false;
-        isFaceHidden = false;
-        isSleeping = false;
-        faceMissingSince = null;
-        eyesClosedSince = null;
-
-        camAlertBanner.classList.remove("visible");
-        statusPill.className = "status-pill";
-        statusText.textContent = "STANDBY";
-        earValueEl.textContent = "--";
-        faceValueEl.textContent = "--";
-        phoneValueEl.textContent = "--";
-
-        stopBtn.classList.remove("visible");
-        startOverlay.classList.remove("hidden");
+        running = false; clearInterval(detectTimer); clearInterval(secTimer); stopAudio();
+        if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+        video.srcObject = null; oCtx.clearRect(0, 0, 320, 240);
+        state = "standby"; banner.classList.remove("show");
+        badge.className = "badge"; badge.textContent = "STANDBY";
+        earVal.textContent = "--"; faceVal.textContent = "--"; phoneVal.textContent = "--";
+        stopBtn.classList.remove("show"); startOverlay.classList.remove("hidden");
       }
 
       startBtn.addEventListener("click", startMonitor);
       stopBtn.addEventListener("click", stopMonitor);
-    });
+    })();
   </script>
 </body>
 </html>
