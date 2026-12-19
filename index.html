@@ -1,0 +1,1558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#09090b" />
+  <title>Smart Study Monitor</title>
+
+  <!-- TensorFlow.js, COCO-SSD & MediaPipe FaceMesh via jsDelivr -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs/dist/tf.min.js" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/face_mesh.js" crossorigin="anonymous" defer></script>
+
+  <style>
+    :root {
+      --bg: #09090b;
+      --surface: #131318;
+      --surface-2: #1a1a22;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hi: rgba(255, 255, 255, 0.16);
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #3b82f6;
+      --green: #10b981;
+      --green-bg: rgba(16, 185, 129, 0.16);
+      --red: #ef4444;
+      --red-dark: #b91c1c;
+      --red-bg: rgba(239, 68, 68, 0.18);
+      --yellow: #eab308;
+      --yellow-bg: rgba(234, 179, 8, 0.16);
+      --radius: 16px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      overflow-x: hidden;
+      width: 100%;
+      max-width: 100vw;
+      margin: 0;
+      background: #09090b;
+      color: #f4f4f5;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.35;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 10px 12px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-x: hidden;
+    }
+
+    /* Top Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      min-width: 0;
+    }
+
+    .brand {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .brand h1 {
+      font-size: 0.96rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .timer-row {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .timer-row strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .status-pill {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      transition: all 0.2s ease;
+    }
+
+    .status-pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .status-pill.focused {
+      background: var(--green-bg);
+      border-color: rgba(16, 185, 129, 0.45);
+      color: #34d399;
+      box-shadow: 0 0 14px rgba(16, 185, 129, 0.2);
+    }
+
+    .status-pill.focused .dot {
+      box-shadow: 0 0 8px #34d399;
+    }
+
+    .status-pill.distracted {
+      background: var(--red-bg);
+      border-color: rgba(239, 68, 68, 0.55);
+      color: #fca5a5;
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.3);
+      animation: pulsePill 0.85s ease-in-out infinite;
+    }
+
+    .status-pill.loading {
+      background: var(--yellow-bg);
+      border-color: rgba(234, 179, 8, 0.45);
+      color: #fde047;
+    }
+
+    @keyframes pulsePill {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.04); }
+    }
+
+    /* Camera Card (aspect-ratio: 4/3, border-radius: 20px) */
+    .camera-card {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      border-radius: 20px;
+      overflow: hidden;
+      background: #050507;
+      border: 1px solid var(--border-hi);
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55);
+    }
+
+    video#webcam {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      will-change: transform;
+      display: block;
+      pointer-events: none;
+    }
+
+    canvas#overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    /* Bold Red Alert Banner at Top of Camera */
+    .cam-alert-banner {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      z-index: 4;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.95), rgba(185, 28, 28, 0.95));
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+      font-size: 0.88rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(239, 68, 68, 0.55);
+      pointer-events: none;
+      animation: pulseBanner 0.8s ease-in-out infinite;
+    }
+
+    .cam-alert-banner.visible {
+      display: flex;
+    }
+
+    @keyframes pulseBanner {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.015); }
+    }
+
+    /* Compact Bottom Stats Bar */
+    .cam-bottom-bar {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      pointer-events: none;
+    }
+
+    .stats-pills {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .stat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: rgba(9, 9, 11, 0.78);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 0.68rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .stat-pill strong {
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    .btn-stop {
+      pointer-events: auto;
+      display: none;
+      appearance: none;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      background: rgba(239, 68, 68, 0.24);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: #fecaca;
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .btn-stop.visible {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    /* Start Overlay */
+    .start-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 6;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 18px;
+      text-align: center;
+      background: rgba(9, 9, 11, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+
+    .start-overlay.hidden {
+      display: none;
+      pointer-events: none;
+    }
+
+    .hero-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      font-size: 1.35rem;
+      background: rgba(59, 130, 246, 0.14);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+    }
+
+    .start-overlay h2 {
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .start-overlay p {
+      font-size: 0.76rem;
+      color: var(--muted);
+      max-width: 265px;
+    }
+
+    .btn-primary {
+      appearance: none;
+      border: none;
+      cursor: pointer;
+      width: 100%;
+      max-width: 240px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+      color: #ffffff;
+      font-size: 0.9rem;
+      font-weight: 700;
+      box-shadow: 0 8px 22px rgba(37, 99, 235, 0.38);
+      transition: transform 0.1s ease, opacity 0.15s ease;
+    }
+
+    .btn-primary:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+
+    .error-msg {
+      display: none;
+      max-width: 280px;
+      font-size: 0.72rem;
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      border-radius: 9px;
+      padding: 6px 10px;
+    }
+
+    .error-msg.visible {
+      display: block;
+    }
+
+    /* 3-Column Sound Grid */
+    .sound-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      width: 100%;
+    }
+
+    .sound-card {
+      min-width: 0;
+      overflow: hidden;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .sound-card.active-alert {
+      border-color: rgba(239, 68, 68, 0.8);
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.28);
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .card-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .card-icon {
+      font-size: 0.92rem;
+      flex-shrink: 0;
+    }
+
+    .card-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .btn-reset {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.74rem;
+      padding: 2px 4px;
+      border-radius: 4px;
+      cursor: pointer;
+      display: none;
+      flex-shrink: 0;
+    }
+
+    .btn-reset.visible {
+      display: inline-block;
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      width: fit-content;
+      max-width: 100%;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.64rem;
+      font-weight: 700;
+      background: var(--yellow-bg);
+      color: #fde047;
+      white-space: nowrap;
+    }
+
+    .status-chip.saved {
+      background: var(--green-bg);
+      color: #34d399;
+    }
+
+    .file-caption {
+      display: block;
+      width: 100%;
+      font-size: 0.64rem;
+      color: #71717a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-top: auto;
+    }
+
+    .btn-card {
+      appearance: none;
+      width: 100%;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 6px 4px;
+      font-size: 0.68rem;
+      font-weight: 600;
+      text-align: center;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .btn-card:active {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .btn-card.upload {
+      background: rgba(59, 130, 246, 0.14);
+      border-color: rgba(59, 130, 246, 0.3);
+      color: #93c5fd;
+    }
+
+    /* Sensitivity Slider Card */
+    .slider-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 11px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .slider-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .slider-val {
+      color: #60a5fa;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .slider-hints {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.68rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <h1>Smart Study Monitor</h1>
+        <div class="timer-row">
+          <span>Focus</span>
+          <strong id="focusTimer">00:00:00</strong>
+        </div>
+      </div>
+      <div id="statusPill" class="status-pill" aria-live="polite">
+        <span class="dot"></span>
+        <span id="statusText">STANDBY</span>
+      </div>
+    </header>
+
+    <!-- Camera Card (4:3, rounded 20px) -->
+    <section class="camera-card">
+      <video id="webcam" playsinline autoplay muted></video>
+      <canvas id="overlay"></canvas>
+
+      <!-- Red Alert Banner at Top -->
+      <div id="camAlertBanner" class="cam-alert-banner" role="alert" aria-live="assertive">
+        <span id="alertIcon">🚨</span>
+        <span id="alertText">ALERT</span>
+      </div>
+
+      <!-- Compact Bottom Stats Bar -->
+      <div class="cam-bottom-bar">
+        <div class="stats-pills">
+          <span class="stat-pill">EAR <strong id="earValue">--</strong></span>
+          <span class="stat-pill">Face <strong id="faceValue">--</strong></span>
+          <span class="stat-pill">Phone <strong id="phoneValue">--</strong></span>
+        </div>
+        <button id="stopBtn" class="btn-stop" type="button">Stop</button>
+      </div>
+
+      <!-- Start Overlay -->
+      <div id="startOverlay" class="start-overlay">
+        <div class="hero-icon">📚</div>
+        <h2>AI Focus Guard</h2>
+        <p>Detects phone usage, hidden faces, and eye closure locally on your device.</p>
+        <button id="startBtn" class="btn-primary" type="button">Start Study Monitor</button>
+        <div id="errorMsg" class="error-msg"></div>
+      </div>
+    </section>
+
+    <!-- 3-Column Sound Grid -->
+    <section class="sound-grid" aria-label="Alert Sounds">
+      <!-- Card 1: Phone -->
+      <article id="cardPhone" class="sound-card">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <span class="card-icon">📱</span>
+            <span class="card-title">Phone</span>
+          </div>
+          <button id="resetPhone" class="btn-reset" type="button" data-reset="phone" title="Revert to Built-in">↺</button>
+        </div>
+        <div id="chipPhone" class="status-chip">Built-in</div>
+        <span id="filePhone" class="file-caption">IAS ki taiyari...</span>
+        <div class="card-actions">
+          <button class="btn-card" type="button" data-test="phone">▶ Test</button>
+          <button class="btn-card upload" type="button" data-upload-btn="phone">📁 Upload MP3</button>
+          <input type="file" accept="audio/*" hidden data-upload-input="phone" />
+        </div>
+      </article>
+
+      <!-- Card 2: Face -->
+      <article id="cardFace" class="sound-card">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <span class="card-icon">🙈</span>
+            <span class="card-title">Face</span>
+          </div>
+          <button id="resetFace" class="btn-reset" type="button" data-reset="face" title="Revert to Built-in">↺</button>
+        </div>
+        <div id="chipFace" class="status-chip">Built-in</div>
+        <span id="fileFace" class="file-caption">Babu muh dikhao...</span>
+        <div class="card-actions">
+          <button class="btn-card" type="button" data-test="face">▶ Test</button>
+          <button class="btn-card upload" type="button" data-upload-btn="face">📁 Upload MP3</button>
+          <input type="file" accept="audio/*" hidden data-upload-input="face" />
+        </div>
+      </article>
+
+      <!-- Card 3: Sleep -->
+      <article id="cardSleep" class="sound-card">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <span class="card-icon">😴</span>
+            <span class="card-title">Sleep</span>
+          </div>
+          <button id="resetSleep" class="btn-reset" type="button" data-reset="sleep" title="Revert to Built-in">↺</button>
+        </div>
+        <div id="chipSleep" class="status-chip">Built-in</div>
+        <span id="fileSleep" class="file-caption">Uth ja uth ja...</span>
+        <div class="card-actions">
+          <button class="btn-card" type="button" data-test="sleep">▶ Test</button>
+          <button class="btn-card upload" type="button" data-upload-btn="sleep">📁 Upload MP3</button>
+          <input type="file" accept="audio/*" hidden data-upload-input="sleep" />
+        </div>
+      </article>
+    </section>
+
+    <!-- Sensitivity Slider (0.14 to 0.30, default 0.21) -->
+    <section class="slider-card">
+      <div class="slider-top">
+        <label for="earSlider">👁️ Eye Sensitivity (EAR)</label>
+        <span id="earThresholdVal" class="slider-val">0.21</span>
+      </div>
+      <input id="earSlider" type="range" min="0.14" max="0.30" step="0.01" value="0.21" />
+      <div class="slider-hints">
+        <span>0.14 (Strict)</span>
+        <span>0.21 (Default)</span>
+        <span>0.30 (Sensitive)</span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      "use strict";
+
+      // =========================================================
+      // 1. Constants & Landmark Indices
+      // =========================================================
+      var DETECT_W = 320;
+      var DETECT_H = 240;
+
+      var TIMINGS = {
+        FACE_INTERVAL_MS: 200,
+        PHONE_INTERVAL_MS: 450,
+        FACE_MISSING_MS: 600,
+        SLEEP_CLOSED_MS: 1000,
+        PHONE_CONFIDENCE: 0.42
+      };
+
+      // Full MediaPipe FaceMesh eye landmark indices
+      var RIGHT_EYE_IDX = [362, 385, 387, 263, 373, 380];
+      var LEFT_EYE_IDX = [33, 160, 158, 133, 153, 144];
+
+      var ALERTS = {
+        phone: {
+          banner: "PUT THE PHONE AWAY!",
+          icon: "📱",
+          speech: "IAS ki taiyari chhod do",
+          defaultDesc: "IAS ki taiyari..."
+        },
+        face: {
+          banner: "DONT COVER YOUR FACE!",
+          icon: "🙈",
+          speech: "Babu koi nahi dekh raha hai muh dikhao",
+          defaultDesc: "Babu muh dikhao..."
+        },
+        sleep: {
+          banner: "WAKE UP & STUDY!",
+          icon: "😴",
+          speech: "Uth ja uth ja",
+          defaultDesc: "Uth ja uth ja..."
+        }
+      };
+
+      var SILENT_WAV =
+        "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+      // =========================================================
+      // 2. DOM Elements
+      // =========================================================
+      var video = document.getElementById("webcam");
+      var overlay = document.getElementById("overlay");
+      var oCtx = overlay.getContext("2d");
+
+      var procCanvas = document.createElement("canvas");
+      procCanvas.width = DETECT_W;
+      procCanvas.height = DETECT_H;
+      var procCtx = procCanvas.getContext("2d");
+
+      var statusPill = document.getElementById("statusPill");
+      var statusText = document.getElementById("statusText");
+      var focusTimerEl = document.getElementById("focusTimer");
+
+      var camAlertBanner = document.getElementById("camAlertBanner");
+      var alertIcon = document.getElementById("alertIcon");
+      var alertText = document.getElementById("alertText");
+
+      var startOverlay = document.getElementById("startOverlay");
+      var startBtn = document.getElementById("startBtn");
+      var stopBtn = document.getElementById("stopBtn");
+      var errorMsg = document.getElementById("errorMsg");
+
+      var earValueEl = document.getElementById("earValue");
+      var faceValueEl = document.getElementById("faceValue");
+      var phoneValueEl = document.getElementById("phoneValue");
+
+      var earSlider = document.getElementById("earSlider");
+      var earThresholdVal = document.getElementById("earThresholdVal");
+
+      // =========================================================
+      // 3. IndexedDB Storage (StudyMonitorAudioDB)
+      // =========================================================
+      var DB_NAME = "StudyMonitorAudioDB";
+      var STORE_NAME = "audioSlots";
+
+      function openAudioDB() {
+        return new Promise(function (resolve, reject) {
+          if (!window.indexedDB) {
+            reject(new Error("IndexedDB unavailable"));
+            return;
+          }
+          var req = window.indexedDB.open(DB_NAME, 1);
+          req.onupgradeneeded = function () {
+            var db = req.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+              db.createObjectStore(STORE_NAME, { keyPath: "key" });
+            }
+          };
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error); };
+        });
+      }
+
+      function saveAudioRecord(record) {
+        return openAudioDB().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(STORE_NAME, "readwrite");
+            tx.objectStore(STORE_NAME).put(record);
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { reject(tx.error); };
+          });
+        }).catch(function () {});
+      }
+
+      function deleteAudioRecord(key) {
+        return openAudioDB().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(STORE_NAME, "readwrite");
+            tx.objectStore(STORE_NAME).delete(key);
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { reject(tx.error); };
+          });
+        }).catch(function () {});
+      }
+
+      function loadAllAudioRecords() {
+        return openAudioDB().then(function (db) {
+          return new Promise(function (resolve) {
+            var tx = db.transaction(STORE_NAME, "readonly");
+            var req = tx.objectStore(STORE_NAME).getAll();
+            req.onsuccess = function () { resolve(req.result || []); };
+            req.onerror = function () { resolve([]); };
+          });
+        }).catch(function () { return []; });
+      }
+
+      // =========================================================
+      // 4. Sound Slots & Audio / Hindi Speech Engine
+      // =========================================================
+      var soundSlots = {
+        phone: {
+          cardEl: document.getElementById("cardPhone"),
+          chipEl: document.getElementById("chipPhone"),
+          fileEl: document.getElementById("filePhone"),
+          resetEl: document.getElementById("resetPhone"),
+          mode: "builtin",
+          mp3Url: null,
+          mp3Name: null,
+          audioEl: new Audio()
+        },
+        face: {
+          cardEl: document.getElementById("cardFace"),
+          chipEl: document.getElementById("chipFace"),
+          fileEl: document.getElementById("fileFace"),
+          resetEl: document.getElementById("resetFace"),
+          mode: "builtin",
+          mp3Url: null,
+          mp3Name: null,
+          audioEl: new Audio()
+        },
+        sleep: {
+          cardEl: document.getElementById("cardSleep"),
+          chipEl: document.getElementById("chipSleep"),
+          fileEl: document.getElementById("fileSleep"),
+          resetEl: document.getElementById("resetSleep"),
+          mode: "builtin",
+          mp3Url: null,
+          mp3Name: null,
+          audioEl: new Audio()
+        }
+      };
+
+      Object.keys(soundSlots).forEach(function (k) {
+        var el = soundSlots[k].audioEl;
+        el.loop = true;
+        el.preload = "auto";
+        el.playsInline = true;
+      });
+
+      function renderSoundCard(key) {
+        var s = soundSlots[key];
+        if (s.mode === "mp3" && s.mp3Url) {
+          s.chipEl.textContent = "Saved MP3 ✓";
+          s.chipEl.classList.add("saved");
+          s.fileEl.textContent = s.mp3Name || "Saved MP3";
+          s.fileEl.title = s.mp3Name || "Saved MP3";
+          s.resetEl.classList.add("visible");
+        } else {
+          s.chipEl.textContent = "Built-in";
+          s.chipEl.classList.remove("saved");
+          s.fileEl.textContent = ALERTS[key].defaultDesc;
+          s.fileEl.title = ALERTS[key].defaultDesc;
+          s.resetEl.classList.remove("visible");
+        }
+      }
+
+      // Auto-load saved MP3 files from IndexedDB
+      loadAllAudioRecords().then(function (records) {
+        records.forEach(function (rec) {
+          var s = soundSlots[rec.key];
+          if (!s || rec.mode !== "mp3" || !rec.mp3Blob) return;
+          if (s.mp3Url) URL.revokeObjectURL(s.mp3Url);
+          s.mode = "mp3";
+          s.mp3Url = URL.createObjectURL(rec.mp3Blob);
+          s.mp3Name = rec.mp3Name || "Saved MP3";
+          s.audioEl.src = s.mp3Url;
+          renderSoundCard(rec.key);
+        });
+      });
+
+      // Attach Upload MP3 & Reset listeners immediately
+      document.querySelectorAll("[data-upload-btn]").forEach(function (btn) {
+        var key = btn.getAttribute("data-upload-btn");
+        var input = document.querySelector('[data-upload-input="' + key + '"]');
+        btn.addEventListener("click", function () {
+          if (input) input.click();
+        });
+      });
+
+      document.querySelectorAll("[data-upload-input]").forEach(function (input) {
+        input.addEventListener("change", function (e) {
+          var key = input.getAttribute("data-upload-input");
+          var file = e.target.files && e.target.files[0];
+          if (!file) return;
+          var s = soundSlots[key];
+          if (s.mp3Url) URL.revokeObjectURL(s.mp3Url);
+          s.mode = "mp3";
+          s.mp3Url = URL.createObjectURL(file);
+          s.mp3Name = file.name;
+          s.audioEl.src = s.mp3Url;
+          s.audioEl.load();
+          renderSoundCard(key);
+          saveAudioRecord({
+            key: key,
+            mode: "mp3",
+            mp3Blob: file,
+            mp3Name: file.name
+          });
+          input.value = "";
+        });
+      });
+
+      document.querySelectorAll("[data-reset]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var key = btn.getAttribute("data-reset");
+          var s = soundSlots[key];
+          if (s.mp3Url) {
+            URL.revokeObjectURL(s.mp3Url);
+            s.mp3Url = null;
+          }
+          s.mode = "builtin";
+          s.mp3Name = null;
+          s.audioEl.pause();
+          s.audioEl.removeAttribute("src");
+          renderSoundCard(key);
+          deleteAudioRecord(key);
+        });
+      });
+
+      // Audio Unlock, Tone Chime & Hindi Speech Synthesis
+      var audioCtx = null;
+      var selectedVoice = null;
+      var activeAudioKey = null;
+      var speechLoopTimer = null;
+      var activeOscs = [];
+      var testStopTimer = null;
+
+      function pickHindiVoice() {
+        if (!("speechSynthesis" in window)) return;
+        var voices = window.speechSynthesis.getVoices();
+        if (!voices || !voices.length) return;
+        selectedVoice =
+          voices.find(function (v) { return v.lang.toLowerCase() === "hi-in"; }) ||
+          voices.find(function (v) { return v.lang.toLowerCase().indexOf("hi") === 0; }) ||
+          voices.find(function (v) { return v.lang.toLowerCase() === "en-in"; }) ||
+          voices[0];
+      }
+
+      if ("speechSynthesis" in window) {
+        pickHindiVoice();
+        window.speechSynthesis.addEventListener("voiceschanged", pickHindiVoice);
+      }
+
+      function unlockMobileAudio() {
+        try {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) {
+            if (!audioCtx) audioCtx = new AC();
+            if (audioCtx.state === "suspended") audioCtx.resume();
+            var buf = audioCtx.createBuffer(1, 1, 22050);
+            var src = audioCtx.createBufferSource();
+            src.buffer = buf;
+            src.connect(audioCtx.destination);
+            src.start(0);
+          }
+        } catch (e) {}
+
+        try {
+          if ("speechSynthesis" in window) {
+            window.speechSynthesis.cancel();
+            var u = new SpeechSynthesisUtterance(" ");
+            u.volume = 0;
+            u.rate = 10;
+            window.speechSynthesis.speak(u);
+          }
+        } catch (e) {}
+
+        Object.keys(soundSlots).forEach(function (k) {
+          var s = soundSlots[k];
+          var hasCustom = s.mode === "mp3" && s.mp3Url;
+          if (!hasCustom) s.audioEl.src = SILENT_WAV;
+          s.audioEl.muted = true;
+          var p = s.audioEl.play();
+          if (p && typeof p.then === "function") {
+            p.then(function () {
+              s.audioEl.pause();
+              s.audioEl.currentTime = 0;
+              s.audioEl.muted = false;
+              if (!hasCustom) s.audioEl.removeAttribute("src");
+            }).catch(function () {
+              s.audioEl.muted = false;
+              if (!hasCustom) s.audioEl.removeAttribute("src");
+            });
+          }
+        });
+      }
+
+      function stopOscillators() {
+        activeOscs.forEach(function (o) {
+          try { o.stop(); } catch (e) {}
+          try { o.disconnect(); } catch (e) {}
+        });
+        activeOscs = [];
+      }
+
+      function playAlertTone(type) {
+        if (!audioCtx) {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (!audioCtx) return;
+        if (audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
+
+        var now = audioCtx.currentTime;
+        function scheduleTone(freq, delay, dur, wave, vol) {
+          var osc = audioCtx.createOscillator();
+          var gain = audioCtx.createGain();
+          osc.type = wave;
+          osc.frequency.setValueAtTime(freq, now + delay);
+          gain.gain.setValueAtTime(0.001, now + delay);
+          gain.gain.exponentialRampToValueAtTime(vol, now + delay + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + delay);
+          osc.stop(now + delay + dur + 0.02);
+          activeOscs.push(osc);
+        }
+
+        if (type === "phone") {
+          scheduleTone(220, 0.0, 0.24, "sawtooth", 0.22);
+          scheduleTone(300, 0.0, 0.24, "sawtooth", 0.16);
+          scheduleTone(220, 0.28, 0.22, "sawtooth", 0.22);
+        } else if (type === "face") {
+          scheduleTone(660, 0.0, 0.15, "triangle", 0.25);
+          scheduleTone(990, 0.14, 0.24, "triangle", 0.25);
+        } else {
+          scheduleTone(1160, 0.0, 0.12, "square", 0.24);
+          scheduleTone(880, 0.14, 0.12, "square", 0.24);
+          scheduleTone(1160, 0.28, 0.14, "square", 0.24);
+        }
+      }
+
+      function speakBuiltinLoop(key) {
+        if (activeAudioKey !== key) return;
+        if (!("speechSynthesis" in window)) return;
+        pickHindiVoice();
+
+        var u = new SpeechSynthesisUtterance(ALERTS[key].speech);
+        if (selectedVoice) u.voice = selectedVoice;
+        u.lang = "hi-IN";
+        u.rate = 1.12;
+        u.pitch = 1.15;
+        u.volume = 1.0;
+
+        var done = false;
+        function next() {
+          if (done) return;
+          done = true;
+          if (activeAudioKey !== key) return;
+          speechLoopTimer = setTimeout(function () {
+            if (activeAudioKey === key) {
+              playAlertTone(key);
+              speakBuiltinLoop(key);
+            }
+          }, 420);
+        }
+
+        u.onend = next;
+        u.onerror = next;
+        setTimeout(function () {
+          if (!done && activeAudioKey === key && !window.speechSynthesis.speaking) {
+            next();
+          }
+        }, 6500);
+
+        try {
+          window.speechSynthesis.speak(u);
+        } catch (e) {
+          next();
+        }
+      }
+
+      function stopAllAudio() {
+        activeAudioKey = null;
+        if (speechLoopTimer) {
+          clearTimeout(speechLoopTimer);
+          speechLoopTimer = null;
+        }
+        stopOscillators();
+
+        if ("speechSynthesis" in window) {
+          try { window.speechSynthesis.cancel(); } catch (e) {}
+        }
+
+        Object.keys(soundSlots).forEach(function (k) {
+          var s = soundSlots[k];
+          s.cardEl.classList.remove("active-alert");
+          try {
+            s.audioEl.pause();
+            s.audioEl.currentTime = 0;
+          } catch (e) {}
+        });
+      }
+
+      function startAlertAudio(key) {
+        if (activeAudioKey === key) return;
+        stopAllAudio();
+        activeAudioKey = key;
+
+        var s = soundSlots[key];
+        s.cardEl.classList.add("active-alert");
+
+        if (s.mode === "mp3" && s.mp3Url) {
+          s.audioEl.muted = false;
+          s.audioEl.loop = true;
+          var p = s.audioEl.play();
+          if (p && typeof p.catch === "function") {
+            p.catch(function () {
+              playAlertTone(key);
+              speakBuiltinLoop(key);
+            });
+          }
+          return;
+        }
+
+        playAlertTone(key);
+        speakBuiltinLoop(key);
+      }
+
+      // Attach Test buttons immediately
+      document.querySelectorAll("[data-test]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          unlockMobileAudio();
+          var key = btn.getAttribute("data-test");
+          if (testStopTimer) clearTimeout(testStopTimer);
+
+          if (activeAudioKey === key && (!isRunning || activeState === "focused")) {
+            stopAllAudio();
+            return;
+          }
+          startAlertAudio(key);
+          testStopTimer = setTimeout(function () {
+            if (!isRunning || activeState === "focused") {
+              stopAllAudio();
+            }
+          }, 3500);
+        });
+      });
+
+      // Attach Sensitivity Slider immediately
+      var earThreshold = parseFloat(earSlider.value);
+      earSlider.addEventListener("input", function () {
+        earThreshold = parseFloat(earSlider.value);
+        earThresholdVal.textContent = earThreshold.toFixed(2);
+      });
+
+      // =========================================================
+      // 5. AI Models & Non-Blocking Detection Loops (200ms / 450ms)
+      // =========================================================
+      var faceMesh = null;
+      var cocoModel = null;
+      var mediaStream = null;
+
+      var isRunning = false;
+      var faceTimerId = null;
+      var phoneTimerId = null;
+      var focusTimerId = null;
+
+      var faceBusy = false;
+      var phoneBusy = false;
+
+      var latestLandmarks = null;
+      var latestEyesClosed = false;
+      var latestPhoneBoxes = [];
+
+      var isPhoneDetected = false;
+      var isFaceHidden = false;
+      var isSleeping = false;
+
+      var faceMissingSince = null;
+      var eyesClosedSince = null;
+
+      var activeState = "standby";
+      var focusedSeconds = 0;
+
+      function formatTime(sec) {
+        var h = Math.floor(sec / 3600);
+        var m = Math.floor((sec % 3600) / 60);
+        var s = sec % 60;
+        return [h, m, s].map(function (v) {
+          return String(v).padStart(2, "0");
+        }).join(":");
+      }
+
+      function captureDownscaledFrame() {
+        var vw = video.videoWidth;
+        var vh = video.videoHeight;
+        if (!vw || !vh) return false;
+
+        var targetRatio = DETECT_W / DETECT_H;
+        var videoRatio = vw / vh;
+        var sx = 0, sy = 0, sw = vw, sh = vh;
+
+        if (videoRatio > targetRatio) {
+          sw = vh * targetRatio;
+          sx = (vw - sw) / 2;
+        } else {
+          sh = vw / targetRatio;
+          sy = (vh - sh) / 2;
+        }
+
+        procCtx.drawImage(video, sx, sy, sw, sh, 0, 0, DETECT_W, DETECT_H);
+        return true;
+      }
+
+      function distPx(a, b) {
+        return Math.hypot((a.x - b.x) * DETECT_W, (a.y - b.y) * DETECT_H);
+      }
+
+      function computeEAR(landmarks, idx) {
+        var v1 = distPx(landmarks[idx[1]], landmarks[idx[5]]);
+        var v2 = distPx(landmarks[idx[2]], landmarks[idx[4]]);
+        var horiz = distPx(landmarks[idx[0]], landmarks[idx[3]]);
+        return horiz > 1e-5 ? (v1 + v2) / (2.0 * horiz) : 0;
+      }
+
+      function evaluatePriorityState() {
+        if (!isRunning) return;
+
+        var nextState = "focused";
+        if (isPhoneDetected) {
+          nextState = "phone";
+        } else if (isFaceHidden) {
+          nextState = "face";
+        } else if (isSleeping) {
+          nextState = "sleep";
+        }
+
+        if (nextState === activeState) return;
+        activeState = nextState;
+
+        if (nextState === "focused") {
+          stopAllAudio();
+          camAlertBanner.classList.remove("visible");
+          statusPill.className = "status-pill focused";
+          statusText.textContent = "FOCUSED";
+        } else {
+          var info = ALERTS[nextState];
+          statusPill.className = "status-pill distracted";
+          statusText.textContent = "DISTRACTED";
+          alertIcon.textContent = info.icon;
+          alertText.textContent = info.banner;
+          camAlertBanner.classList.add("visible");
+          startAlertAudio(nextState);
+        }
+      }
+
+      function drawOverlay() {
+        if (overlay.width !== DETECT_W || overlay.height !== DETECT_H) {
+          overlay.width = DETECT_W;
+          overlay.height = DETECT_H;
+        }
+        oCtx.clearRect(0, 0, DETECT_W, DETECT_H);
+
+        var isAlert = activeState !== "focused" && activeState !== "standby";
+        var pad = 10;
+        var len = 14;
+        oCtx.strokeStyle = isAlert ? "rgba(239, 68, 68, 0.8)" : "rgba(16, 185, 129, 0.55)";
+        oCtx.lineWidth = 2;
+        oCtx.lineCap = "round";
+        oCtx.beginPath();
+        oCtx.moveTo(pad, pad + len); oCtx.lineTo(pad, pad); oCtx.lineTo(pad + len, pad);
+        oCtx.moveTo(DETECT_W - pad - len, pad); oCtx.lineTo(DETECT_W - pad, pad); oCtx.lineTo(DETECT_W - pad, pad + len);
+        oCtx.moveTo(pad, DETECT_H - pad - len); oCtx.lineTo(pad, DETECT_H - pad); oCtx.lineTo(pad + len, DETECT_H - pad);
+        oCtx.moveTo(DETECT_W - pad - len, DETECT_H - pad); oCtx.lineTo(DETECT_W - pad, DETECT_H - pad); oCtx.lineTo(DETECT_W - pad, DETECT_H - pad - len);
+        oCtx.stroke();
+
+        if (latestLandmarks) {
+          oCtx.fillStyle = latestEyesClosed ? "#ef4444" : "#34d399";
+          [LEFT_EYE_IDX, RIGHT_EYE_IDX].forEach(function (group) {
+            for (var i = 0; i < group.length; i++) {
+              var pt = latestLandmarks[group[i]];
+              oCtx.beginPath();
+              oCtx.arc((1 - pt.x) * DETECT_W, pt.y * DETECT_H, 1.8, 0, Math.PI * 2);
+              oCtx.fill();
+            }
+          });
+        }
+
+        for (var j = 0; j < latestPhoneBoxes.length; j++) {
+          var b = latestPhoneBoxes[j].bbox;
+          var mx = DETECT_W - b[0] - b[2];
+          oCtx.strokeStyle = "#ef4444";
+          oCtx.lineWidth = 2;
+          oCtx.strokeRect(mx, b[1], b[2], b[3]);
+        }
+      }
+
+      function onFaceResults(results) {
+        if (!isRunning) return;
+        var now = performance.now();
+        var faces = results.multiFaceLandmarks;
+
+        if (faces && faces.length > 0) {
+          var lm = faces[0];
+          latestLandmarks = lm;
+          faceMissingSince = null;
+          isFaceHidden = false;
+          faceValueEl.textContent = "OK";
+
+          var avgEAR = (computeEAR(lm, LEFT_EYE_IDX) + computeEAR(lm, RIGHT_EYE_IDX)) / 2;
+          earValueEl.textContent = avgEAR.toFixed(2);
+
+          if (avgEAR < earThreshold) {
+            latestEyesClosed = true;
+            if (eyesClosedSince === null) {
+              eyesClosedSince = now;
+            } else if (now - eyesClosedSince >= TIMINGS.SLEEP_CLOSED_MS) {
+              isSleeping = true;
+            }
+          } else {
+            latestEyesClosed = false;
+            eyesClosedSince = null;
+            isSleeping = false;
+          }
+        } else {
+          latestLandmarks = null;
+          latestEyesClosed = false;
+          earValueEl.textContent = "--";
+          eyesClosedSince = null;
+          isSleeping = false;
+
+          if (faceMissingSince === null) {
+            faceMissingSince = now;
+            faceValueEl.textContent = "Wait";
+          } else if (now - faceMissingSince >= TIMINGS.FACE_MISSING_MS) {
+            isFaceHidden = true;
+            faceValueEl.textContent = "Hidden";
+          }
+        }
+
+        evaluatePriorityState();
+        drawOverlay();
+      }
+
+      function scheduleFaceLoop() {
+        if (!isRunning) return;
+        faceTimerId = setTimeout(function () {
+          if (!isRunning) return;
+          if (!faceBusy && faceMesh && video.readyState >= 2 && captureDownscaledFrame()) {
+            faceBusy = true;
+            faceMesh.send({ image: procCanvas })
+              .catch(function () {})
+              .finally(function () {
+                faceBusy = false;
+                scheduleFaceLoop();
+              });
+          } else {
+            scheduleFaceLoop();
+          }
+        }, TIMINGS.FACE_INTERVAL_MS);
+      }
+
+      function schedulePhoneLoop() {
+        if (!isRunning) return;
+        phoneTimerId = setTimeout(function () {
+          if (!isRunning) return;
+          if (!phoneBusy && cocoModel && video.readyState >= 2 && captureDownscaledFrame()) {
+            phoneBusy = true;
+            cocoModel.detect(procCanvas)
+              .then(function (preds) {
+                if (!isRunning) return;
+                var phones = preds.filter(function (p) {
+                  return p.class === "cell phone" && p.score >= TIMINGS.PHONE_CONFIDENCE;
+                });
+                latestPhoneBoxes = phones;
+                isPhoneDetected = phones.length > 0;
+                phoneValueEl.textContent = isPhoneDetected
+                  ? Math.round(phones[0].score * 100) + "%"
+                  : "None";
+                evaluatePriorityState();
+                drawOverlay();
+              })
+              .catch(function () {})
+              .finally(function () {
+                phoneBusy = false;
+                schedulePhoneLoop();
+              });
+          } else {
+            schedulePhoneLoop();
+          }
+        }, TIMINGS.PHONE_INTERVAL_MS);
+      }
+
+      // =========================================================
+      // 6. Start & Stop Lifecycle
+      // =========================================================
+      function initModels() {
+        if (typeof window.cocoSsd === "undefined" || typeof window.FaceMesh === "undefined") {
+          return Promise.reject(new Error("AI scripts are still loading. Check your internet and try again."));
+        }
+
+        var loadCoco = cocoModel
+          ? Promise.resolve(cocoModel)
+          : window.cocoSsd.load({ base: "lite_mobilenet_v2" }).then(function (m) {
+              cocoModel = m;
+              return m;
+            });
+
+        var loadFace = (function () {
+          if (faceMesh) return Promise.resolve(faceMesh);
+          faceMesh = new window.FaceMesh({
+            locateFile: function (file) {
+              return "https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/" + file;
+            }
+          });
+          faceMesh.setOptions({
+            maxNumFaces: 1,
+            refineLandmarks: false,
+            minDetectionConfidence: 0.55,
+            minTrackingConfidence: 0.55
+          });
+          faceMesh.onResults(onFaceResults);
+          if (typeof faceMesh.initialize === "function") {
+            return faceMesh.initialize();
+          }
+          return Promise.resolve();
+        })();
+
+        return Promise.all([loadCoco, loadFace]);
+      }
+
+      function startMonitor() {
+        errorMsg.classList.remove("visible");
+        unlockMobileAudio();
+
+        startBtn.disabled = true;
+        startBtn.textContent = "Loading AI & Camera...";
+        statusPill.className = "status-pill loading";
+        statusText.textContent = "LOADING";
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          stopMonitor();
+          errorMsg.textContent = "Camera unavailable. Please open over HTTPS or localhost.";
+          errorMsg.classList.add("visible");
+          startBtn.disabled = false;
+          startBtn.textContent = "Start Study Monitor";
+          return;
+        }
+
+        var camPromise = navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: "user",
+            width: { ideal: 640 },
+            height: { ideal: 480 }
+          },
+          audio: false
+        });
+
+        Promise.all([camPromise, initModels()])
+          .then(function (results) {
+            mediaStream = results[0];
+            video.srcObject = mediaStream;
+
+            return new Promise(function (resolve) {
+              if (video.readyState >= 1) {
+                resolve();
+                return;
+              }
+              video.onloadedmetadata = function () { resolve(); };
+            }).then(function () {
+              return video.play();
+            });
+          })
+          .then(function () {
+            isRunning = true;
+            latestLandmarks = null;
+            latestEyesClosed = false;
+            latestPhoneBoxes = [];
+            isPhoneDetected = false;
+            isFaceHidden = false;
+            isSleeping = false;
+            faceMissingSince = null;
+            eyesClosedSince = null;
+
+            activeState = "standby";
+            evaluatePriorityState();
+            drawOverlay();
+
+            startOverlay.classList.add("hidden");
+            stopBtn.classList.add("visible");
+
+            scheduleFaceLoop();
+            schedulePhoneLoop();
+
+            focusTimerId = setInterval(function () {
+              if (isRunning && activeState === "focused") {
+                focusedSeconds += 1;
+                focusTimerEl.textContent = formatTime(focusedSeconds);
+              }
+            }, 1000);
+          })
+          .catch(function (err) {
+            stopMonitor();
+            errorMsg.textContent =
+              err && err.name === "NotAllowedError"
+                ? "Camera permission denied. Allow camera access and try again."
+                : (err && err.message) || "Unable to start camera or AI models.";
+            errorMsg.classList.add("visible");
+          })
+          .finally(function () {
+            startBtn.disabled = false;
+            startBtn.textContent = "Start Study Monitor";
+          });
+      }
+
+      function stopMonitor() {
+        isRunning = false;
+
+        if (faceTimerId) { clearTimeout(faceTimerId); faceTimerId = null; }
+        if (phoneTimerId) { clearTimeout(phoneTimerId); phoneTimerId = null; }
+        if (focusTimerId) { clearInterval(focusTimerId); focusTimerId = null; }
+
+        stopAllAudio();
+
+        if (mediaStream) {
+          mediaStream.getTracks().forEach(function (t) { t.stop(); });
+          mediaStream = null;
+        }
+        video.srcObject = null;
+
+        if (overlay.width && overlay.height) {
+          oCtx.clearRect(0, 0, overlay.width, overlay.height);
+        }
+
+        activeState = "standby";
+        isPhoneDetected = false;
+        isFaceHidden = false;
+        isSleeping = false;
+        faceMissingSince = null;
+        eyesClosedSince = null;
+
+        camAlertBanner.classList.remove("visible");
+        statusPill.className = "status-pill";
+        statusText.textContent = "STANDBY";
+        earValueEl.textContent = "--";
+        faceValueEl.textContent = "--";
+        phoneValueEl.textContent = "--";
+
+        stopBtn.classList.remove("visible");
+        startOverlay.classList.remove("hidden");
+      }
+
+      startBtn.addEventListener("click", startMonitor);
+      stopBtn.addEventListener("click", stopMonitor);
+    });
+  </script>
+</body>
+</html>
